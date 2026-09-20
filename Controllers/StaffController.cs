@@ -13,11 +13,19 @@ namespace SolarGridX.Api.Controllers;
 [Authorize(Roles = nameof(UserRole.Backoffice))]
 public sealed class StaffController(StaffService staffService) : ControllerBase
 {
-    // Retrieves all Backoffice and Grid Operator staff accounts.
+    // Retrieves all Backoffice and Grid Operator staff accounts with search, filtering and pagination.
     [HttpGet]
-    public async Task<ActionResult<List<UserResponse>>> GetAll(CancellationToken ct)
+    public async Task<ActionResult<PaginatedResponse<UserResponse>>> GetAll(
+        [FromQuery] string? search,
+        [FromQuery] UserRole? role,
+        [FromQuery] AccountStatus? status,
+        [FromQuery] string? sortField = "name",
+        [FromQuery] string? sortOrder = "asc",
+        [FromQuery] int page = 1,
+        [FromQuery] int limit = 10,
+        CancellationToken ct = default)
     {
-        var staffList = await staffService.GetStaffUsersAsync(ct);
+        var staffList = await staffService.GetStaffUsersAsync(search, role, status, sortField, sortOrder, page, limit, ct);
         return Ok(staffList);
     }
 
