@@ -38,4 +38,18 @@ public sealed class StaffController(StaffService staffService) : ControllerBase
         var user = await staffService.CreateStaffAsync(request, ct);
         return StatusCode(StatusCodes.Status201Created, user);
     }
+
+    // Activates or deactivates a staff account through Backoffice administration.
+    [HttpPatch("{userId}/status")]
+    public async Task<ActionResult<UserResponse>> UpdateStatus(
+        string userId,
+        [FromBody] UpdateStaffStatusRequest request,
+        CancellationToken ct)
+    {
+        if (!Enum.TryParse<AccountStatus>(request.AccountStatus, true, out var status))
+            return BadRequest("Status must be Active or Deactivated.");
+
+        var user = await staffService.UpdateStaffStatusAsync(userId, status, ct);
+        return Ok(user);
+    }
 }

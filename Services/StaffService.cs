@@ -135,5 +135,28 @@ public sealed class StaffService(
         return user.ToResponse();
     }
 
+    // Activates or deactivates a staff account based on the requested account status.
+    public async Task<UserResponse> UpdateStaffStatusAsync(string userId, AccountStatus newStatus, CancellationToken ct)
+    {
+        var user = await db.Users.Find(x => x.Id == userId).FirstOrDefaultAsync(ct)
+            ?? throw new ApiException(404, "User was not found.");
+
+        if (user.Role != UserRole.Backoffice && user.Role != UserRole.GridOperator)
+            throw new ApiException(400, "Only staff accounts can be activated or deactivated.");
+
+        if (newStatus != AccountStatus.Active && newStatus != AccountStatus.Deactivated)
+            throw new ApiException(400, "Staff status can only be set to Active or Deactivated.");
+
+        if (user.AccountStatus == newStatus)
+            throw new ApiException(409, $"Staff account is already {newStatus}.");
+
+        user.AccountStatus = newStatus;
+        user.UpdatedAt = DateTime.UtcNow;
+
+        await db.Users.ReplaceOneAsync(x => x.Id == user.Id, user, cancellationToken: ct);
+        logger.LogInformation("Staff account {UserId} set to {Status}", user.Id, newStatus);
+        return user.ToResponse();
+    }
+
     private static string NormalizeEmail(string value) => value.Trim().ToLowerInvariant();
 }
