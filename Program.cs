@@ -112,6 +112,7 @@ builder.Services.AddSingleton<MongoContext>();
 builder.Services.AddScoped<IPasswordService, PasswordService>();
 builder.Services.AddScoped<ITokenService, TokenService>();
 builder.Services.AddScoped<UserService>();
+builder.Services.AddScoped<StaffService>();
 builder.Services.AddScoped<StationSlotService>();
 builder.Services.AddScoped<ReservationService>();
 builder.Services.AddScoped<InitialBackofficeSeeder>();

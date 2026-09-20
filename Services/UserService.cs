@@ -52,6 +52,7 @@ public sealed class UserService(
             throw new ApiException(403, "This account is not active.");
         var token = tokens.Create(user);
         logger.LogInformation("Login succeeded for user {UserId}", user.Id);
+        System.Console.WriteLine(user);
         return new LoginResponse(token.Token, token.ExpiresAt, user.ToResponse());
     }
 
@@ -131,6 +132,16 @@ public sealed class UserService(
             )
             .ToListAsync(ct)
             .ContinueWith(t => t.Result.Select(x => x.ToResponse()).ToList(), ct);
+
+    // Returns staff accounts (Backoffice and GridOperator) to Backoffice administrators.
+    public async Task<List<UserResponse>> GetStaffUsersAsync(CancellationToken ct)
+    {
+        var staffUsers = await db
+            .Users.Find(x => x.Role == UserRole.Backoffice || x.Role == UserRole.GridOperator)
+            .SortByDescending(x => x.CreatedAt)
+            .ToListAsync(ct);
+        return staffUsers.Select(x => x.ToResponse()).ToList();
+    }
 
     // Creates only Backoffice or GridOperator accounts; Prosumer accounts use public registration.
     public async Task<UserResponse> CreateStaffAsync(

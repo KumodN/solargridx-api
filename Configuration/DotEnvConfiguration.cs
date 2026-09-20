@@ -11,9 +11,8 @@ public static class DotEnvConfiguration
     /// </summary>
     public static void Load(string? directory = null)
     {
-        var filePath = Path.Combine(directory ?? Directory.GetCurrentDirectory(), ".env");
-
-        if (!File.Exists(filePath))
+        var filePath = ResolveEnvFilePath(directory);
+        if (string.IsNullOrWhiteSpace(filePath) || !File.Exists(filePath))
         {
             return;
         }
@@ -31,10 +30,62 @@ public static class DotEnvConfiguration
             var key = line[..separatorIndex].Trim();
             var value = line[(separatorIndex + 1)..].Trim().Trim('"', '\'');
 
-            if (key.Length > 0 && string.IsNullOrWhiteSpace(Environment.GetEnvironmentVariable(key)))
+            if (string.IsNullOrWhiteSpace(key))
+            {
+                continue;
+            }
+
+            var normalizedKey = NormalizeKey(key);
+            if (string.IsNullOrWhiteSpace(Environment.GetEnvironmentVariable(key))
+                && string.IsNullOrWhiteSpace(Environment.GetEnvironmentVariable(normalizedKey)))
             {
                 Environment.SetEnvironmentVariable(key, value);
+                if (!string.Equals(key, normalizedKey, StringComparison.Ordinal))
+                {
+                    Environment.SetEnvironmentVariable(normalizedKey, value);
+                }
             }
         }
+    }
+
+    private static string NormalizeKey(string key)
+    {
+        var parts = key.Split("__", StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries);
+        if (parts.Length == 0)
+        {
+            return key;
+        }
+
+        return string.Join("__", parts.Select(part => part.Replace("_", "__")));
+    }
+
+    private static string? ResolveEnvFilePath(string? directory)
+    {
+        var candidates = new List<string>();
+
+        if (!string.IsNullOrWhiteSpace(directory))
+        {
+            candidates.Add(directory);
+        }
+
+        candidates.Add(Directory.GetCurrentDirectory());
+        candidates.Add(AppContext.BaseDirectory);
+
+        foreach (var candidate in candidates.Distinct(StringComparer.OrdinalIgnoreCase))
+        {
+            var current = new DirectoryInfo(candidate);
+            while (current is not null)
+            {
+                var filePath = Path.Combine(current.FullName, ".env");
+                if (File.Exists(filePath))
+                {
+                    return filePath;
+                }
+
+                current = current.Parent;
+            }
+        }
+
+        return null;
     }
 }
