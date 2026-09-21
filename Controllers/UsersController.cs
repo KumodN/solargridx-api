@@ -13,13 +13,5 @@ namespace SolarGridX.Api.Controllers;
 [Authorize(Roles = nameof(UserRole.Backoffice))]
 public sealed class UsersController(UserService users) : ControllerBase
 {
-    // Creates an active Backoffice or Grid Operator account; Prosumer users register publicly.
-    [HttpPost]
-    public async Task<ActionResult<UserResponse>> Create(
-        CreateUserRequest request,
-        CancellationToken ct)
-    {
-        var user = await users.CreateStaffAsync(request, ct);
-        return StatusCode(StatusCodes.Status201Created, user);
-    }
+    // Existing user-specific endpoints remain here.
 }

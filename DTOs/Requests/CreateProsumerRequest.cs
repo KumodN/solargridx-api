@@ -20,6 +20,9 @@ public sealed class CreateProsumerRequest
     [EmailAddress]
     public string Email { get; init; } = string.Empty;
 
+    [MinLength(8)]
+    public string Password { get; init; } = string.Empty;
+
     public string? Phone { get; init; }
 
     public string? Address { get; init; }
