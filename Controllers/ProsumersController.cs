@@ -14,6 +14,31 @@ namespace SolarGridX.Api.Controllers;
 [Authorize]
 public sealed class ProsumersController(UserService users) : ControllerBase
 {
+    // Lists only Prosumer accounts for Backoffice administration with search, status and pagination controls.
+    [Authorize(Roles = nameof(UserRole.Backoffice))]
+    [HttpGet]
+    public async Task<ActionResult<PaginatedResponse<UserResponse>>> GetAll(
+        [FromQuery] string? search,
+        [FromQuery] AccountStatus? status,
+        [FromQuery] string? sortField = "name",
+        [FromQuery] string? sortOrder = "asc",
+        [FromQuery] int page = 1,
+        [FromQuery] int limit = 10,
+        CancellationToken ct = default)
+    {
+        var prosumers = await users.GetProsumersAsync(search, status, sortField, sortOrder, page, limit, ct);
+        return Ok(prosumers);
+    }
+
+    // Creates a new Prosumer account directly from Backoffice administration.
+    [Authorize(Roles = nameof(UserRole.Backoffice))]
+    [HttpPost]
+    public async Task<ActionResult<UserResponse>> Create(CreateProsumerRequest request, CancellationToken ct)
+    {
+        var user = await users.CreateProsumerAsync(request, ct);
+        return StatusCode(StatusCodes.Status201Created, user);
+    }
+
     // Returns a Prosumer profile after Backoffice or self-ownership authorization.
     [HttpGet("{nic}")]
     public async Task<ActionResult<UserResponse>> Get(string nic, CancellationToken ct)
@@ -54,6 +79,21 @@ public sealed class ProsumersController(UserService users) : ControllerBase
         var currentUserId = User.FindFirstValue(ClaimTypes.NameIdentifier)!;
         await users.RequestDeactivationAsync(nic, currentUserId, ct);
         return NoContent();
+    }
+
+    // Updates a Prosumer account status directly from Backoffice administration.
+    [Authorize(Roles = nameof(UserRole.Backoffice))]
+    [HttpPatch("{userId}/status")]
+    public async Task<ActionResult<UserResponse>> UpdateStatus(
+        string userId,
+        [FromBody] UpdateStaffStatusRequest request,
+        CancellationToken ct)
+    {
+        if (!Enum.TryParse<AccountStatus>(request.AccountStatus, true, out var status))
+            return BadRequest("Status must be Active or Deactivated.");
+
+        var user = await users.UpdateProsumerStatusAsync(userId, status, ct);
+        return Ok(user);
     }
 
     // Lists Prosumer accounts requiring Backoffice action.

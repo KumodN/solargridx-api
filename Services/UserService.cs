@@ -1,4 +1,5 @@
 // Smart Solar Microgrid Trading System - authentication and user workflows.
+using System.Text.RegularExpressions;
 using Microsoft.AspNetCore.Identity;
 using MongoDB.Driver;
 using SolarGridX.Api.Common;
@@ -120,6 +121,25 @@ public sealed class UserService(
         return user.ToResponse();
     }
 
+    // Activates or deactivates a Prosumer account directly from Backoffice administration.
+    public async Task<UserResponse> UpdateProsumerStatusAsync(string userId, AccountStatus newStatus, CancellationToken ct)
+    {
+        var user = await db.Users.Find(x => x.Id == userId && x.Role == UserRole.Prosumer).FirstOrDefaultAsync(ct)
+            ?? throw new ApiException(404, "Prosumer was not found.");
+
+        if (newStatus != AccountStatus.Active && newStatus != AccountStatus.Deactivated)
+            throw new ApiException(400, "Prosumer status can only be set to Active or Deactivated.");
+
+        if (user.AccountStatus == newStatus)
+            throw new ApiException(409, $"Prosumer account is already {newStatus}.");
+
+        user.AccountStatus = newStatus;
+        user.UpdatedAt = DateTime.UtcNow;
+
+        await db.Users.ReplaceOneAsync(x => x.Id == user.Id, user, cancellationToken: ct);
+        return user.ToResponse();
+    }
+
     // Returns pending and deactivation-requested Prosumer accounts to Backoffice.
     public Task<List<UserResponse>> GetPendingAsync(CancellationToken ct) =>
         db
@@ -133,6 +153,74 @@ public sealed class UserService(
             .ToListAsync(ct)
             .ContinueWith(t => t.Result.Select(x => x.ToResponse()).ToList(), ct);
 
+    // Lists only Prosumer accounts for Backoffice administration with search, status, sort and pagination.
+    public async Task<PaginatedResponse<UserResponse>> GetProsumersAsync(
+        string? search,
+        AccountStatus? status,
+        string? sortField,
+        string? sortOrder,
+        int page,
+        int limit,
+        CancellationToken ct)
+    {
+        var filter = Builders<User>.Filter.Eq(x => x.Role, UserRole.Prosumer);
+
+        if (!string.IsNullOrWhiteSpace(search))
+        {
+            var term = search.Trim();
+            var normalized = Regex.Escape(term);
+            filter = Builders<User>.Filter.And(
+                filter,
+                Builders<User>.Filter.Or(
+                    Builders<User>.Filter.Regex(x => x.FirstName, new MongoDB.Bson.BsonRegularExpression(normalized, "i")),
+                    Builders<User>.Filter.Regex(x => x.LastName, new MongoDB.Bson.BsonRegularExpression(normalized, "i")),
+                    Builders<User>.Filter.Regex(x => x.Email, new MongoDB.Bson.BsonRegularExpression(normalized, "i")),
+                    Builders<User>.Filter.Regex(x => x.Nic, new MongoDB.Bson.BsonRegularExpression(normalized, "i"))
+                )
+            );
+        }
+
+        if (status.HasValue)
+        {
+            filter = Builders<User>.Filter.And(filter, Builders<User>.Filter.Eq(x => x.AccountStatus, status.Value));
+        }
+
+        var normalizedSortField = (sortField ?? "name").Trim();
+        var normalizedSortOrder = (sortOrder ?? "asc").Trim();
+        var isDescending = string.Equals(normalizedSortOrder, "desc", StringComparison.OrdinalIgnoreCase);
+
+        var sortDefinition = normalizedSortField.ToLowerInvariant() switch
+        {
+            "email" => isDescending
+                ? Builders<User>.Sort.Descending(x => x.Email)
+                : Builders<User>.Sort.Ascending(x => x.Email),
+            "status" => isDescending
+                ? Builders<User>.Sort.Descending(x => x.AccountStatus)
+                : Builders<User>.Sort.Ascending(x => x.AccountStatus),
+            _ => isDescending
+                ? Builders<User>.Sort.Combine(
+                    Builders<User>.Sort.Descending(x => x.FirstName),
+                    Builders<User>.Sort.Descending(x => x.LastName))
+                : Builders<User>.Sort.Combine(
+                    Builders<User>.Sort.Ascending(x => x.FirstName),
+                    Builders<User>.Sort.Ascending(x => x.LastName))
+        };
+
+        var safePage = Math.Max(1, page);
+        var safeLimit = Math.Clamp(limit, 1, 100);
+        var totalCount = await db.Users.CountDocumentsAsync(filter, cancellationToken: ct);
+        var users = await db
+            .Users.Find(filter)
+            .Sort(sortDefinition)
+            .Skip((safePage - 1) * safeLimit)
+            .Limit(safeLimit)
+            .ToListAsync(ct);
+
+        var items = users.Select(x => x.ToResponse()).ToList();
+        var totalPages = totalCount == 0 ? 0 : (int)Math.Ceiling((double)totalCount / safeLimit);
+        return new PaginatedResponse<UserResponse>(items, safePage, safeLimit, totalCount, totalPages);
+    }
+
     // Returns staff accounts (Backoffice and GridOperator) to Backoffice administrators.
     public async Task<List<UserResponse>> GetStaffUsersAsync(CancellationToken ct)
     {
@@ -141,6 +229,34 @@ public sealed class UserService(
             .SortByDescending(x => x.CreatedAt)
             .ToListAsync(ct);
         return staffUsers.Select(x => x.ToResponse()).ToList();
+    }
+
+    // Creates a new Prosumer directly from Backoffice administration.
+    public async Task<UserResponse> CreateProsumerAsync(CreateProsumerRequest request, CancellationToken ct)
+    {
+        var nic = NormalizeNic(request.Nic);
+        var email = NormalizeEmail(request.Email);
+        if (string.IsNullOrWhiteSpace(request.Password) || request.Password.Length < 8)
+            throw new ApiException(400, "Password must be at least 8 characters long.");
+
+        await EnsureAvailableAsync(nic, email, ct);
+
+        var user = new User
+        {
+            Nic = nic,
+            Email = email,
+            FirstName = request.FirstName.Trim(),
+            LastName = request.LastName.Trim(),
+            Phone = request.Phone?.Trim(),
+            Address = request.Address?.Trim(),
+            PasswordHash = passwords.Hash(request.Password),
+            Role = UserRole.Prosumer,
+            AccountStatus = AccountStatus.Pending,
+        };
+
+        await db.Users.InsertOneAsync(user, cancellationToken: ct);
+        logger.LogInformation("Backoffice-created Prosumer account for NIC {Nic}", nic);
+        return user.ToResponse();
     }
 
     // Creates only Backoffice or GridOperator accounts; Prosumer accounts use public registration.
