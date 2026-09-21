@@ -1,4 +1,12 @@
-// Smart Solar Microgrid Trading System - station administration and discovery endpoints.
+// =============================================================================
+// File   : StationsController.cs
+// Purpose: Thin HTTP adapter for the station management domain.
+//          Receives HTTP requests, delegates ALL decisions to IStationService,
+//          and maps service results to the correct HTTP status codes.
+//          Contains no business logic — validation and rules live in the service.
+// Author : Member 2
+// Date   : 2026-09-21
+// =============================================================================
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
 using SolarGridX.Api.Models.Enums;
@@ -10,92 +18,116 @@ namespace SolarGridX.Api.Controllers;
 
 [ApiController]
 [Route("api/stations")]
-public sealed class StationsController(StationSlotService stations) : ControllerBase
+public sealed class StationsController(IStationService stationService) : ControllerBase
 {
-    // Creates a station through Backoffice administration.
+    // Creates a station node; restricted to Backoffice administration.
     [Authorize(Roles = nameof(UserRole.Backoffice))]
     [HttpPost]
+    [ProducesResponseType(typeof(StationResponse), StatusCodes.Status201Created)]
+    [ProducesResponseType(typeof(ErrorResponse), StatusCodes.Status400BadRequest)]
+    [ProducesResponseType(typeof(ErrorResponse), StatusCodes.Status409Conflict)]
+    [ProducesResponseType(typeof(ErrorResponse), StatusCodes.Status422UnprocessableEntity)]
     public async Task<ActionResult<StationResponse>> Create(
-        CreateStationRequest request,
+        [FromBody] CreateStationRequest request,
         CancellationToken ct)
     {
-        var station = await stations.CreateStationAsync(request, ct);
+        var station = await stationService.CreateAsync(request, ct);
         return StatusCode(StatusCodes.Status201Created, station);
     }
-    
-    // Returns active stations to clients, with Backoffice able to request inactive stations too.
+
+    // Returns active stations by default; Backoffice may pass includeInactive=true.
     [Authorize]
     [HttpGet]
+    [ProducesResponseType(typeof(List<StationResponse>), StatusCodes.Status200OK)]
+    [ProducesResponseType(typeof(ErrorResponse), StatusCodes.Status401Unauthorized)]
     public async Task<ActionResult<List<StationResponse>>> List(
         [FromQuery] bool includeInactive,
         CancellationToken ct)
     {
         var activeOnly = !includeInactive || !User.IsInRole(nameof(UserRole.Backoffice));
-        var stationList = await stations.GetStationsAsync(activeOnly, ct);
-        return Ok(stationList);
+        var stations = await stationService.GetAllAsync(activeOnly, ct);
+        return Ok(stations);
     }
 
-    // Returns one station to authenticated clients.
+    // Returns one station by its business identifier to any authenticated caller.
     [Authorize]
     [HttpGet("{stationId}")]
+    [ProducesResponseType(typeof(StationResponse), StatusCodes.Status200OK)]
+    [ProducesResponseType(typeof(ErrorResponse), StatusCodes.Status401Unauthorized)]
+    [ProducesResponseType(typeof(ErrorResponse), StatusCodes.Status404NotFound)]
     public async Task<ActionResult<StationResponse>> Get(string stationId, CancellationToken ct)
     {
-        var station = await stations.GetStationAsync(stationId, ct);
+        var station = await stationService.GetByStationIdAsync(stationId, ct);
         return Ok(station);
     }
 
-    // Updates station details through Backoffice administration.
+    // Updates mutable station details; Backoffice only.
     [Authorize(Roles = nameof(UserRole.Backoffice))]
     [HttpPut("{stationId}")]
+    [ProducesResponseType(typeof(StationResponse), StatusCodes.Status200OK)]
+    [ProducesResponseType(typeof(ErrorResponse), StatusCodes.Status400BadRequest)]
+    [ProducesResponseType(typeof(ErrorResponse), StatusCodes.Status404NotFound)]
+    [ProducesResponseType(typeof(ErrorResponse), StatusCodes.Status422UnprocessableEntity)]
     public async Task<ActionResult<StationResponse>> Update(
         string stationId,
-        UpdateStationRequest request,
+        [FromBody] UpdateStationRequest request,
         CancellationToken ct)
     {
-        var station = await stations.UpdateStationAsync(stationId, request, ct);
+        var station = await stationService.UpdateAsync(stationId, request, ct);
         return Ok(station);
     }
 
-    // Updates operational schedule through Backoffice administration.
+    // Replaces the operational schedule; Backoffice only.
     [Authorize(Roles = nameof(UserRole.Backoffice))]
     [HttpPatch("{stationId}/schedule")]
+    [ProducesResponseType(typeof(StationResponse), StatusCodes.Status200OK)]
+    [ProducesResponseType(typeof(ErrorResponse), StatusCodes.Status404NotFound)]
+    [ProducesResponseType(typeof(ErrorResponse), StatusCodes.Status422UnprocessableEntity)]
     public async Task<ActionResult<StationResponse>> Schedule(
         string stationId,
-        UpdateScheduleRequest request,
+        [FromBody] UpdateScheduleRequest request,
         CancellationToken ct)
     {
-        var station = await stations.UpdateScheduleAsync(stationId, request, ct);
+        var station = await stationService.UpdateScheduleAsync(stationId, request, ct);
         return Ok(station);
     }
 
-    // Applies the active-reservation deactivation restriction.
+    // Deactivates a station; returns 409 if active reservations block the transition.
     [Authorize(Roles = nameof(UserRole.Backoffice))]
     [HttpPost("{stationId}/deactivate")]
+    [ProducesResponseType(StatusCodes.Status204NoContent)]
+    [ProducesResponseType(typeof(ErrorResponse), StatusCodes.Status404NotFound)]
+    [ProducesResponseType(typeof(ErrorResponse), StatusCodes.Status409Conflict)]
     public async Task<IActionResult> Deactivate(string stationId, CancellationToken ct)
     {
-        await stations.DeactivateStationAsync(stationId, ct);
+        await stationService.DeactivateAsync(stationId, ct);
         return NoContent();
     }
 
-    // Restores a deactivated station through Backoffice administration.
+    // Restores a deactivated station back to Active; Backoffice only.
     [Authorize(Roles = nameof(UserRole.Backoffice))]
     [HttpPost("{stationId}/reactivate")]
+    [ProducesResponseType(StatusCodes.Status204NoContent)]
+    [ProducesResponseType(typeof(ErrorResponse), StatusCodes.Status404NotFound)]
     public async Task<IActionResult> Reactivate(string stationId, CancellationToken ct)
     {
-        await stations.ReactivateStationAsync(stationId, ct);
+        await stationService.ReactivateAsync(stationId, ct);
         return NoContent();
     }
 
-    // Provides active stations near a client-supplied coordinate.
+    // Returns active stations within radiusKm kilometres of the supplied coordinate.
     [Authorize]
     [HttpGet("nearby")]
+    [ProducesResponseType(typeof(List<StationResponse>), StatusCodes.Status200OK)]
+    [ProducesResponseType(typeof(ErrorResponse), StatusCodes.Status400BadRequest)]
+    [ProducesResponseType(typeof(ErrorResponse), StatusCodes.Status401Unauthorized)]
     public async Task<ActionResult<List<StationResponse>>> Nearby(
         [FromQuery] double latitude,
         [FromQuery] double longitude,
         [FromQuery] double radiusKm,
         CancellationToken ct)
     {
-        var nearbyStations = await stations.NearbyAsync(latitude, longitude, radiusKm, ct);
-        return Ok(nearbyStations);
+        var stations = await stationService.NearbyAsync(latitude, longitude, radiusKm, ct);
+        return Ok(stations);
     }
 }
