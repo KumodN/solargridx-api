@@ -1,10 +1,19 @@
 // Smart Solar Microgrid Trading System - security service unit tests.
+using SolarGridX.Api.DTOs.Requests;
 using SolarGridX.Api.Services;
 
 namespace SolarGridX.Api.Tests;
 
 public sealed class PasswordServiceTests
 {
+    [Fact]
+    public void CreateProsumerRequest_ExposesPasswordField()
+    {
+        var property = typeof(CreateProsumerRequest).GetProperty("Password");
+        Assert.NotNull(property);
+        Assert.Equal(typeof(string), property.PropertyType);
+    }
+
     // Confirms a password can verify against its own randomly salted hash.
     [Fact]
     public void Hash_ThenVerify_WithSamePassword_ReturnsTrue()
