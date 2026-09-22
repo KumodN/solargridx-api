@@ -1,5 +1,5 @@
 # Name of the workflow. You can give any name
-name: StudentManagement API CI
+name: SOLARGRIDX API CI
 
 on:
   # Run CI when code is pushed to main or any feature branch
@@ -34,7 +34,7 @@ jobs:
 
       # Step 3: Restore dependencies
       - name: Restore dependencies
-        run: dotnet restore src/StudentManagement.API/StudentManagement.API.csproj
+        run: dotnet restore SolarGridX.Api.csproj
 
       # Step 4: Build the project in Release mode
       - name: Build project
@@ -42,7 +42,7 @@ jobs:
 
       # Step 5: Run unit tests
       - name: Run tests
-        run: dotnet test tests/SolarGridX.Api.Tests/StudentManagement.API.Tests.csproj --configuration Release --no-build --verbosity normal
+        run: dotnet test tests/SolarGridX.Api.Tests/SolarGridX.Api.Tests.csproj --configuration Release --no-build --verbosity normal
       
       # Step 6: Publish the API project
       - name: Publish Web API
