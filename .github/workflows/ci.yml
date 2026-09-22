@@ -6,7 +6,8 @@ on:
   push:
     branches:
       - main
-  
+      - dev
+
   # Run CI when a pull request is created or updated for main
   pull_request:
     branches:
@@ -22,7 +23,7 @@ jobs:
 
     # steps are the works or tasks done inside a job
     steps:
-      # Step 1: Download the repository code 
+      # Step 1: Download the repository code
       - name: Checkout source code
         uses: actions/checkout@v5
 
@@ -30,7 +31,7 @@ jobs:
       - name: Setup .NET 10 SDK
         uses: actions/setup-dotnet@v5
         with:
-          dotnet-version: '10.0.401'
+          dotnet-version: "10.0.401"
 
       # Step 3: Restore dependencies
       - name: Restore dependencies
@@ -43,10 +44,10 @@ jobs:
       # Step 5: Run unit tests
       - name: Run tests
         run: dotnet test tests/SolarGridX.Api.Tests/SolarGridX.Api.Tests.csproj --configuration Release --no-build --verbosity normal
-      
+
       # Step 6: Publish the API project
       - name: Publish Web API
-        run: dotnet publish SolarGridX.Api.Tests.csproj --configuration Release --output ./publish --no-build
+        run: dotnet publish SolarGridX.Api.csproj --configuration Release --output ./publish --no-build
 
       # Step 7: Store the publish output as an artifact
       - name: Upload publish artifact
