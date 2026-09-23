@@ -21,4 +21,10 @@ public sealed class CreateUserRequest
 
     [Required]
     public string LastName { get; init; } = string.Empty;
+
+    public string? Phone { get; init; }
+
+    public string? Nic { get; init; }
+
+    public string? Address { get; init; }
 }

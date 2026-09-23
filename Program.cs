@@ -6,7 +6,9 @@ using Microsoft.IdentityModel.Tokens;
 using Microsoft.OpenApi;
 using SolarGridX.Api.Configuration;
 using SolarGridX.Api.Infrastructure;
+using SolarGridX.Api.Integrations;
 using SolarGridX.Api.Middleware;
+using SolarGridX.Api.Repositories;
 using SolarGridX.Api.Services;
 
 DotEnvConfiguration.Load();
@@ -48,6 +50,7 @@ builder.Services.AddSwaggerGen(options =>
             In = ParameterLocation.Header,
         }
     );
+    // The Authorize button in Swagger UI allows entering the JWT Bearer token once for all requests.
 });
 builder.Services
     .AddAuthentication(JwtBearerDefaults.AuthenticationScheme)
@@ -111,7 +114,13 @@ builder.Services.AddSingleton<MongoContext>();
 builder.Services.AddScoped<IPasswordService, PasswordService>();
 builder.Services.AddScoped<ITokenService, TokenService>();
 builder.Services.AddScoped<UserService>();
+builder.Services.AddScoped<StaffService>();
 builder.Services.AddScoped<StationSlotService>();
+// Member 2: station repository, FAT service, and cross-member integration seam.
+builder.Services.AddScoped<IStationRepository, StationRepository>();
+builder.Services.AddScoped<IStationService, StationService>();
+// Swap ReservationLookupServiceStub for the real implementation when Member 3 is ready.
+builder.Services.AddScoped<IReservationLookupService, ReservationLookupServiceStub>();
 builder.Services.AddScoped<ReservationService>();
 builder.Services.AddScoped<InitialBackofficeSeeder>();
 
