@@ -45,4 +45,34 @@ public sealed class AuthController(UserService users) : ControllerBase
         var user = await users.GetCurrentAsync(userId, ct);
         return Ok(user);
     }
+
+    // Updates the current user's display profile (name, phone, address).
+    [Authorize]
+    [HttpPatch("me")]
+    [ProducesResponseType(typeof(UserResponse), StatusCodes.Status200OK)]
+    [ProducesResponseType(typeof(ErrorResponse), StatusCodes.Status400BadRequest)]
+    [ProducesResponseType(typeof(ErrorResponse), StatusCodes.Status401Unauthorized)]
+    public async Task<ActionResult<UserResponse>> UpdateProfile(
+        [FromBody] UpdateProfileRequest request,
+        CancellationToken ct)
+    {
+        var userId = User.FindFirstValue(ClaimTypes.NameIdentifier)!;
+        var updated = await users.UpdateProfileAsync(userId, request, ct);
+        return Ok(updated);
+    }
+
+    // Changes the current user's password after verifying the existing one.
+    [Authorize]
+    [HttpPost("me/change-password")]
+    [ProducesResponseType(StatusCodes.Status204NoContent)]
+    [ProducesResponseType(typeof(ErrorResponse), StatusCodes.Status400BadRequest)]
+    [ProducesResponseType(typeof(ErrorResponse), StatusCodes.Status401Unauthorized)]
+    public async Task<IActionResult> ChangePassword(
+        [FromBody] ChangePasswordRequest request,
+        CancellationToken ct)
+    {
+        var userId = User.FindFirstValue(ClaimTypes.NameIdentifier)!;
+        await users.ChangePasswordAsync(userId, request, ct);
+        return NoContent();
+    }
 }

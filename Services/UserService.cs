@@ -65,6 +65,38 @@ public sealed class UserService(
     public async Task<UserResponse> GetCurrentAsync(string userId, CancellationToken ct) =>
         (await FindByIdAsync(userId, ct)).ToResponse();
 
+    // Lets any authenticated user update their own display profile fields.
+    public async Task<UserResponse> UpdateProfileAsync(
+        string userId,
+        UpdateProfileRequest request,
+        CancellationToken ct)
+    {
+        var user = await FindByIdAsync(userId, ct);
+        user.FirstName  = request.FirstName?.Trim()  ?? user.FirstName;
+        user.LastName   = request.LastName?.Trim()   ?? user.LastName;
+        user.Phone      = request.Phone?.Trim()      ?? user.Phone;
+        user.Address    = request.Address?.Trim()    ?? user.Address;
+        user.UpdatedAt  = DateTime.UtcNow;
+        await db.Users.ReplaceOneAsync(x => x.Id == user.Id, user, cancellationToken: ct);
+        logger.LogInformation("Profile updated for user {UserId}", userId);
+        return user.ToResponse();
+    }
+
+    // Verifies the current password then replaces it with a new hash.
+    public async Task ChangePasswordAsync(
+        string userId,
+        ChangePasswordRequest request,
+        CancellationToken ct)
+    {
+        var user = await FindByIdAsync(userId, ct);
+        if (!passwords.Verify(request.CurrentPassword, user.PasswordHash))
+            throw new ApiException(400, "Current password is incorrect.");
+        user.PasswordHash = passwords.Hash(request.NewPassword);
+        user.UpdatedAt    = DateTime.UtcNow;
+        await db.Users.ReplaceOneAsync(x => x.Id == user.Id, user, cancellationToken: ct);
+        logger.LogInformation("Password changed for user {UserId}", userId);
+    }
+
     // Updates permitted profile fields while enforcing self ownership in the controller/service boundary.
     public async Task<UserResponse> UpdateProsumerAsync(
         string nic,
