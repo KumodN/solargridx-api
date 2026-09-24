@@ -49,7 +49,11 @@ public sealed class UserService(
             .FirstOrDefaultAsync(ct);
         if (user is null || !passwords.Verify(request.Password, user.PasswordHash))
             throw new ApiException(401, "Invalid email or password.");
-        if (user.AccountStatus != AccountStatus.Active)
+        if (user.AccountStatus == AccountStatus.Deactivated)
+            throw new ApiException(403, "This account has been deactivated.");
+        if (user.AccountStatus == AccountStatus.Pending)
+            throw new ApiException(403, "This account is pending approval.");
+        if (user.AccountStatus != AccountStatus.Active && user.AccountStatus != AccountStatus.DeactivationRequested)
             throw new ApiException(403, "This account is not active.");
         var token = tokens.Create(user);
         logger.LogInformation("Login succeeded for user {UserId}", user.Id);
@@ -92,7 +96,7 @@ public sealed class UserService(
         return user.ToResponse();
     }
 
-    // Records the prosumer's request; Backoffice later controls reactivation after deactivation.
+    // Records the prosumer's request; Backoffice/Operator later controls deactivation or reactivation.
     public async Task RequestDeactivationAsync(string nic, string callerId, CancellationToken ct)
     {
         var user = await FindProsumerByNicAsync(nic, ct);
@@ -104,6 +108,23 @@ public sealed class UserService(
             x => x.Id == user.Id,
             Builders<User>
                 .Update.Set(x => x.AccountStatus, AccountStatus.DeactivationRequested)
+                .Set(x => x.UpdatedAt, DateTime.UtcNow),
+            cancellationToken: ct
+        );
+    }
+
+    // Cancels a pending deactivation request submitted by the prosumer.
+    public async Task CancelDeactivationRequestAsync(string nic, string callerId, CancellationToken ct)
+    {
+        var user = await FindProsumerByNicAsync(nic, ct);
+        if (user.Id != callerId)
+            throw new ApiException(403, "You may only cancel deactivation of your own account.");
+        if (user.AccountStatus != AccountStatus.DeactivationRequested)
+            throw new ApiException(409, "Account does not have a pending deactivation request.");
+        await db.Users.UpdateOneAsync(
+            x => x.Id == user.Id,
+            Builders<User>
+                .Update.Set(x => x.AccountStatus, AccountStatus.Active)
                 .Set(x => x.UpdatedAt, DateTime.UtcNow),
             cancellationToken: ct
         );
