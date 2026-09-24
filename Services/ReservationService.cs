@@ -69,6 +69,8 @@ public sealed class ReservationService(
             ScheduledStartTime = slot.StartTime,
             ScheduledEndTime = slot.EndTime,
             RequestedCapacity = request.RequestedCapacity,
+            TransferType = string.IsNullOrWhiteSpace(request.TransferType) ? "DropOff" : request.TransferType.Trim(),
+            Notes = request.Notes?.Trim(),
         };
         try
         {
@@ -325,7 +327,11 @@ public sealed class ReservationService(
     }
 
     // Approves a pending reservation and creates an opaque, server-verifiable transaction token.
-    public async Task<ReservationResponse> ApproveAsync(string reservationId, CancellationToken ct)
+    public async Task<ReservationResponse> ApproveAsync(
+        string reservationId,
+        string? callerId = null,
+        CancellationToken ct = default
+    )
     {
         var reservation = await FindAsync(reservationId, ct);
         if (reservation.Status != ReservationStatus.Pending)
@@ -337,6 +343,7 @@ public sealed class ReservationService(
             .Replace('/', '_');
         reservation.Status = ReservationStatus.Approved;
         reservation.ApprovedAt = DateTime.UtcNow;
+        reservation.ApprovedByUserId = callerId;
         reservation.UpdatedAt = DateTime.UtcNow;
         reservation.Transaction = new TransactionInfo
         {
@@ -436,15 +443,33 @@ public sealed class ReservationService(
             await db
                 .Reservations.Find(x => x.Transaction != null && x.Transaction.TokenHash == hash)
                 .FirstOrDefaultAsync(ct)
-            ?? throw new ApiException(404, "Transaction was not found.");
+            ?? throw new ApiException(404, "Invalid QR Code");
         var transaction = reservation.Transaction!;
-        if (
-            reservation.Status != ReservationStatus.Approved
-            || transaction.Status != TransactionStatus.Active
-        )
-            throw new ApiException(409, "Transaction is not eligible for completion.");
+
+        if (reservation.Status == ReservationStatus.Cancelled)
+            throw new ApiException(409, "Reservation Cancelled");
+
+        if (reservation.Status == ReservationStatus.Completed || transaction.Status == TransactionStatus.Completed)
+            throw new ApiException(409, "Reservation Already Completed");
+
+        if (reservation.Status != ReservationStatus.Approved)
+            throw new ApiException(409, "Reservation Is Not Approved");
+
         if (transaction.ExpiresAt < DateTime.UtcNow)
-            throw new ApiException(409, "Transaction has expired.");
+            throw new ApiException(409, "Reservation QR pass has expired");
+
+        if (!string.IsNullOrWhiteSpace(request.StationId) &&
+            !string.Equals(request.StationId.Trim(), reservation.StationId, StringComparison.OrdinalIgnoreCase))
+            throw new ApiException(409, "Reservation is for a different microgrid node");
+
+        if (transaction.Status != TransactionStatus.Active)
+            throw new ApiException(409, "Transaction is not eligible for completion.");
+
+        var prosumer = await users.FindByIdAsync(reservation.ProsumerUserId, ct);
+        var prosumerName = prosumer != null ? $"{prosumer.FirstName} {prosumer.LastName}".Trim() : null;
+        var station = await db.Stations.Find(x => x.StationId == reservation.StationId).FirstOrDefaultAsync(ct);
+        var stationName = station?.Name;
+
         return new TransactionResponse(
             transaction.TransactionId,
             reservation.ReservationId,
@@ -453,7 +478,12 @@ public sealed class ReservationService(
             reservation.ScheduledEndTime,
             reservation.RequestedCapacity,
             transaction.Status,
-            transaction.ExpiresAt
+            transaction.ExpiresAt,
+            ProsumerName: prosumerName,
+            ProsumerNic: reservation.ProsumerNic,
+            StationName: stationName,
+            TransferType: reservation.TransferType,
+            SlotId: reservation.SlotId
         );
     }
 
@@ -483,6 +513,7 @@ public sealed class ReservationService(
         var update = Builders<EnergyReservation>
             .Update.Set(x => x.Status, ReservationStatus.Completed)
             .Set(x => x.CompletedAt, now)
+            .Set(x => x.CompletedByUserId, operatorId)
             .Set(x => x.UpdatedAt, now)
             .Set("Transaction.Status", TransactionStatus.Completed)
             .Set("Transaction.CompletedAt", now)
@@ -496,11 +527,32 @@ public sealed class ReservationService(
                 409,
                 "Transaction has already been completed or is not eligible."
             );
+
+        // Record TransactionLog audit entry
+        var log = new TransactionLog
+        {
+            TransactionId = transaction.TransactionId,
+            ReservationId = reservation.ReservationId,
+            StationId = reservation.StationId,
+            ProsumerNic = reservation.ProsumerNic,
+            TransferredCapacity = reservation.RequestedCapacity,
+            TransferType = reservation.TransferType ?? "DropOff",
+            OperatorUserId = operatorId,
+            CompletedAt = now,
+        };
+        await db.TransactionLogs.InsertOneAsync(log, cancellationToken: ct);
+
         logger.LogInformation(
             "Transaction {TransactionId} completed by operator {OperatorId}",
             transactionId,
             operatorId
         );
+
+        var prosumer = await users.FindByIdAsync(reservation.ProsumerUserId, ct);
+        var prosumerName = prosumer != null ? $"{prosumer.FirstName} {prosumer.LastName}".Trim() : null;
+        var station = await db.Stations.Find(x => x.StationId == reservation.StationId).FirstOrDefaultAsync(ct);
+        var stationName = station?.Name;
+
         return new TransactionResponse(
             transaction.TransactionId,
             reservation.ReservationId,
@@ -509,7 +561,12 @@ public sealed class ReservationService(
             reservation.ScheduledEndTime,
             reservation.RequestedCapacity,
             TransactionStatus.Completed,
-            transaction.ExpiresAt
+            transaction.ExpiresAt,
+            ProsumerName: prosumerName,
+            ProsumerNic: reservation.ProsumerNic,
+            StationName: stationName,
+            TransferType: reservation.TransferType,
+            SlotId: reservation.SlotId
         );
     }
 

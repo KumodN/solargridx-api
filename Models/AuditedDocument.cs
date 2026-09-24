@@ -4,6 +4,7 @@ using MongoDB.Bson.Serialization.Attributes;
 
 namespace SolarGridX.Api.Models;
 
+[BsonIgnoreExtraElements(Inherited = true)]
 public abstract class AuditedDocument
 {
     [BsonId, BsonRepresentation(BsonType.ObjectId)] public string Id { get; set; } = ObjectId.GenerateNewId().ToString();

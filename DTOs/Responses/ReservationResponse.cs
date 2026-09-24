@@ -16,4 +16,8 @@ public sealed record ReservationResponse(
     DateTime? ApprovedAt,
     DateTime? CancelledAt,
     DateTime? CompletedAt,
-    string? ProsumerNic = null);
+    string? ProsumerNic = null,
+    string? TransferType = null,
+    string? Notes = null,
+    string? ApprovedByUserId = null,
+    string? CompletedByUserId = null);

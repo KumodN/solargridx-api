@@ -5,6 +5,7 @@ using SolarGridX.Api.Models.Enums;
 
 namespace SolarGridX.Api.Models;
 
+[BsonIgnoreExtraElements]
 public sealed class User : AuditedDocument
 {
     [BsonIgnoreIfNull] public string? Nic { get; set; }

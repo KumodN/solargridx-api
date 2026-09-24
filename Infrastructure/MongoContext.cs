@@ -15,6 +15,7 @@ public sealed class MongoContext
     public IMongoCollection<SolarStation> Stations => Database.GetCollection<SolarStation>("solarStations");
     public IMongoCollection<EnergyBookingSlot> Slots => Database.GetCollection<EnergyBookingSlot>("energyBookingSlots");
     public IMongoCollection<EnergyReservation> Reservations => Database.GetCollection<EnergyReservation>("energyReservations");
+    public IMongoCollection<TransactionLog> TransactionLogs => Database.GetCollection<TransactionLog>("transactionLogs");
 
     // Creates the database handle from configured server-only connection settings.
     public MongoContext(IOptions<MongoDbOptions> options)
@@ -44,6 +45,10 @@ public sealed class MongoContext
             new CreateIndexModel<EnergyReservation>(Builders<EnergyReservation>.IndexKeys.Ascending(x => x.StationId).Ascending(x => x.Status).Ascending(x => x.ScheduledStartTime)),
             new CreateIndexModel<EnergyReservation>(Builders<EnergyReservation>.IndexKeys.Ascending(x => x.SlotId).Ascending(x => x.Status)),
             new CreateIndexModel<EnergyReservation>(Builders<EnergyReservation>.IndexKeys.Ascending("Transaction.TransactionId"), new CreateIndexOptions { Unique = true, Sparse = true })], cancellationToken);
+        await TransactionLogs.Indexes.CreateManyAsync([
+            new CreateIndexModel<TransactionLog>(Builders<TransactionLog>.IndexKeys.Ascending(x => x.TransactionId), new CreateIndexOptions { Unique = true }),
+            new CreateIndexModel<TransactionLog>(Builders<TransactionLog>.IndexKeys.Ascending(x => x.ReservationId)),
+            new CreateIndexModel<TransactionLog>(Builders<TransactionLog>.IndexKeys.Ascending(x => x.OperatorUserId))], cancellationToken);
     }
 
     // Migrates accounts created before Prosumer became a first-class user role.

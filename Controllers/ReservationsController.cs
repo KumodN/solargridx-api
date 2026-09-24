@@ -201,7 +201,7 @@ public sealed class ReservationsController(ReservationService reservations) : Co
         string reservationId,
         CancellationToken ct)
     {
-        var reservation = await reservations.ApproveAsync(reservationId, ct);
+        var reservation = await reservations.ApproveAsync(reservationId, CurrentId, ct);
         return Ok(reservation);
     }
 

@@ -12,4 +12,8 @@ public sealed class CreateReservationRequest
 
     [Range(0.01, double.MaxValue)]
     public decimal RequestedCapacity { get; init; }
+
+    public string TransferType { get; init; } = "DropOff";
+
+    public string? Notes { get; init; }
 }

@@ -143,7 +143,7 @@ public sealed class StationService(
             throw new ApiException(
                 409,
                 $"Station '{station.StationId}' cannot be deactivated: " +
-                "it has pending or approved reservations that must be resolved first.");
+                "it has active reservations (pending or approved) that must be resolved first.");
 
         await repository.UpdateStatusAsync(station.StationId, StationStatus.Deactivated, ct);
     }

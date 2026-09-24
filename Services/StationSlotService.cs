@@ -166,7 +166,7 @@ public sealed class StationSlotService(MongoContext db)
             AvailableCapacity = request.Capacity,
         };
         await db.Slots.InsertOneAsync(slot, cancellationToken: ct);
-        return slot.ToResponse();
+        return slot.ToResponse(station.Name);
     }
 
     // Returns slots for administration or active future slots for Prosumer booking.
@@ -187,14 +187,24 @@ public sealed class StationSlotService(MongoContext db)
                 Builders<EnergyBookingSlot>.Filter.Eq(x => x.Status, SlotStatus.Active)
                 & Builders<EnergyBookingSlot>.Filter.Gt(x => x.AvailableCapacity, 0)
                 & Builders<EnergyBookingSlot>.Filter.Gt(x => x.StartTime, DateTime.UtcNow);
-        return (await db.Slots.Find(filter).SortBy(x => x.StartTime).ToListAsync(ct))
-            .Select(x => x.ToResponse())
+
+        var slots = await db.Slots.Find(filter).SortBy(x => x.StartTime).ToListAsync(ct);
+        var stationIds = slots.Select(s => s.StationId).Distinct().ToList();
+        var stations = await db.Stations.Find(x => stationIds.Contains(x.StationId)).ToListAsync(ct);
+        var stationNameMap = stations.ToDictionary(s => s.StationId, s => s.Name, StringComparer.OrdinalIgnoreCase);
+
+        return slots
+            .Select(x => x.ToResponse(stationNameMap.GetValueOrDefault(x.StationId)))
             .ToList();
     }
 
     // Retrieves a single slot by its generated business identifier.
-    public async Task<SlotResponse> GetSlotAsync(string slotId, CancellationToken ct) =>
-        (await FindSlotAsync(slotId, ct)).ToResponse();
+    public async Task<SlotResponse> GetSlotAsync(string slotId, CancellationToken ct)
+    {
+        var slot = await FindSlotAsync(slotId, ct);
+        var station = await db.Stations.Find(x => x.StationId == slot.StationId).FirstOrDefaultAsync(ct);
+        return slot.ToResponse(station?.Name);
+    }
 
     // Updates slot times/capacity while preventing capacity below already committed reservations.
     public async Task<SlotResponse> UpdateSlotAsync(
@@ -225,15 +235,28 @@ public sealed class StationSlotService(MongoContext db)
             );
         slot.UpdatedAt = DateTime.UtcNow;
         await db.Slots.ReplaceOneAsync(x => x.Id == slot.Id, slot, cancellationToken: ct);
-        return slot.ToResponse();
+        var station = await db.Stations.Find(x => x.StationId == slot.StationId).FirstOrDefaultAsync(ct);
+        return slot.ToResponse(station?.Name);
     }
 
     // Deactivates a slot only where it has no capacity held by active reservations.
     public async Task DeactivateSlotAsync(string slotId, CancellationToken ct)
     {
         var slot = await FindSlotAsync(slotId, ct);
+        var hasActiveReservations = await db.Reservations.Find(x =>
+            x.SlotId == slot.SlotId &&
+            (x.Status == ReservationStatus.Pending || x.Status == ReservationStatus.Approved)
+        ).AnyAsync(ct);
+
+        if (hasActiveReservations)
+            throw new ApiException(
+                409,
+                "Slot cannot be deactivated while it has pending or confirmed reservations."
+            );
+
         if (slot.AvailableCapacity != slot.Capacity)
             throw new ApiException(409, "Slot cannot be deactivated while capacity is reserved.");
+
         await db.Slots.UpdateOneAsync(
             x => x.Id == slot.Id,
             Builders<EnergyBookingSlot>
