@@ -16,9 +16,13 @@ public sealed class EnergyReservation : AuditedDocument
     public DateTime ScheduledStartTime { get; set; }
     public DateTime ScheduledEndTime { get; set; }
     public decimal RequestedCapacity { get; set; }
+    public string TransferType { get; set; } = "DropOff";
+    public string? Notes { get; set; }
     [BsonRepresentation(BsonType.String)] public ReservationStatus Status { get; set; } = ReservationStatus.Pending;
     public TransactionInfo? Transaction { get; set; }
     public DateTime? ApprovedAt { get; set; }
+    public string? ApprovedByUserId { get; set; }
     public DateTime? CancelledAt { get; set; }
     public DateTime? CompletedAt { get; set; }
+    public string? CompletedByUserId { get; set; }
 }

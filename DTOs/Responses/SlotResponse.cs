@@ -10,4 +10,6 @@ public sealed record SlotResponse(
     DateTime EndTime,
     decimal Capacity,
     decimal AvailableCapacity,
-    SlotStatus Status);
+    SlotStatus Status,
+    string? StationName = null,
+    string? ComputedStatus = null);

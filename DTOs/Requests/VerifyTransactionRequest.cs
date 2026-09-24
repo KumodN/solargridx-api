@@ -6,4 +6,6 @@ public sealed class VerifyTransactionRequest
 {
     [Required]
     public string Token { get; init; } = string.Empty;
+
+    public string? StationId { get; init; }
 }

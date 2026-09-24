@@ -36,8 +36,19 @@ public static class MappingExtensions
             value.Status
         );
 
+    public static string ComputeStatus(this EnergyBookingSlot slot)
+    {
+        if (slot.Status == SlotStatus.Deactivated)
+            return "Unavailable";
+        if (slot.EndTime < DateTime.UtcNow)
+            return "Completed";
+        if (slot.AvailableCapacity <= 0)
+            return "Reserved";
+        return "Available";
+    }
+
     // Maps a slot without exposing database-specific document fields.
-    public static SlotResponse ToResponse(this EnergyBookingSlot value) =>
+    public static SlotResponse ToResponse(this EnergyBookingSlot value, string? stationName = null) =>
         new(
             value.Id,
             value.SlotId,
@@ -46,7 +57,9 @@ public static class MappingExtensions
             value.EndTime,
             value.Capacity,
             value.AvailableCapacity,
-            value.Status
+            value.Status,
+            stationName,
+            value.ComputeStatus()
         );
 
     // Maps a reservation and only exposes transaction metadata, never its opaque token.
@@ -65,6 +78,10 @@ public static class MappingExtensions
             value.ApprovedAt,
             value.CancelledAt,
             value.CompletedAt,
-            value.ProsumerNic
+            value.ProsumerNic,
+            value.TransferType,
+            value.Notes,
+            value.ApprovedByUserId,
+            value.CompletedByUserId
         );
 }

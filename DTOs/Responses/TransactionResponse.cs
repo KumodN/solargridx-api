@@ -10,4 +10,9 @@ public sealed record TransactionResponse(
     DateTime ScheduledEndTime,
     decimal RequestedCapacity,
     TransactionStatus Status,
-    DateTime ExpiresAt);
+    DateTime ExpiresAt,
+    string? ProsumerName = null,
+    string? ProsumerNic = null,
+    string? StationName = null,
+    string? TransferType = null,
+    string? SlotId = null);
