@@ -11,7 +11,7 @@ using SolarGridX.Api.Middleware;
 using SolarGridX.Api.Repositories;
 using SolarGridX.Api.Services;
 
-DotEnvConfiguration.Load();
+
 var builder = WebApplication.CreateBuilder(args);
 builder.Services.Configure<MongoDbOptions>(builder.Configuration.GetSection(MongoDbOptions.SectionName));
 builder.Services.Configure<JwtOptions>(builder.Configuration.GetSection(JwtOptions.SectionName));
@@ -125,13 +125,29 @@ builder.Services.AddScoped<ReservationService>();
 builder.Services.AddScoped<InitialBackofficeSeeder>();
 
 var app = builder.Build();
-app.UseMiddleware<ExceptionHandlingMiddleware>();
+
+var dbOptions = app.Configuration.GetSection(MongoDbOptions.SectionName).Get<MongoDbOptions>();
+var jwtOpts = app.Configuration.GetSection(JwtOptions.SectionName).Get<JwtOptions>();
+var corsAllowed = string.Join(", ", app.Configuration.GetSection("Cors:AllowedOrigins").Get<string[]>() ?? []);
 
 if (app.Environment.IsDevelopment())
 {
+    app.Logger.LogInformation("--- DEVELOPMENT ENVIRONMENT ---");
+    app.Logger.LogInformation("Loaded JWT Secret: {Secret}", jwtOpts?.Secret);
+    app.Logger.LogInformation("Loaded CORS Origins: {Cors}", corsAllowed);
+    
     app.UseSwagger();
     app.UseSwaggerUI();
 }
+else if (app.Environment.IsProduction())
+{
+    app.Logger.LogInformation("--- PRODUCTION ENVIRONMENT ---");
+    app.Logger.LogInformation("Loaded DB Name: {DbName}", dbOptions?.DatabaseName);
+    app.Logger.LogInformation("Loaded JWT Issuer: {Issuer}", jwtOpts?.Issuer);
+    app.Logger.LogInformation("Loaded CORS Origins: {Cors}", corsAllowed);
+}
+
+app.UseMiddleware<ExceptionHandlingMiddleware>();
 app.UseHttpsRedirection();
 app.UseCors("WebClient");
 app.UseAuthentication();
