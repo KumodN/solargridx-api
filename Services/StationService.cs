@@ -28,6 +28,8 @@ public sealed class StationService(
     private const double MinLongitude = -180.0;
     private const double MaxLongitude = 180.0;
     private const double MinCapacityKwh = 0.01;
+    private const int MaxStationIdLength = 50;
+    private const int MaxStationNameLength = 30;
     private const int MinBatterySlots = 0;
     private const double MaxRadiusKm = 100.0;
 
@@ -36,6 +38,15 @@ public sealed class StationService(
         CreateStationRequest request,
         CancellationToken ct)
     {
+        if (string.IsNullOrWhiteSpace(request.StationId))
+            throw new ApiException(422, "Station ID is required.");
+        if (string.IsNullOrWhiteSpace(request.Name))
+            throw new ApiException(422, "Station name is required.");
+        if (request.StationId.Trim().Length > MaxStationIdLength)
+            throw new ApiException(422, $"Station ID must be {MaxStationIdLength} characters or fewer.");
+        if (request.Name.Trim().Length > MaxStationNameLength)
+            throw new ApiException(422, $"Station name must be {MaxStationNameLength} characters or fewer.");
+
         // Normalise the business key to uppercase for consistent indexing.
         var stationId = request.StationId.Trim().ToUpperInvariant();
 
@@ -53,7 +64,7 @@ public sealed class StationService(
             Name = request.Name.Trim(),
             Description = request.Description?.Trim(),
             // MongoDB GeoJSON requires [longitude, latitude] order.
-            Location = new GeoPoint { Coordinates = [request.Longitude, request.Latitude] },
+            Location = new GeoPoint { Coordinates = [request.Longitude!.Value, request.Latitude!.Value] },
             CapacityKwh = request.CapacityKwh,
             AvailableBatteryStorageSlots = request.AvailableBatteryStorageSlots,
             Schedule = request.Schedule ?? new OperationalSchedule(),
@@ -72,9 +83,14 @@ public sealed class StationService(
     }
 
     // Looks up a station by its business identifier and maps it to a response DTO.
-    public async Task<StationResponse> GetByStationIdAsync(string stationId, CancellationToken ct)
+    public async Task<StationResponse> GetByStationIdAsync(
+        string stationId,
+        bool includeInactive,
+        CancellationToken ct)
     {
         var station = await FindOrThrowAsync(stationId, ct);
+        if (!includeInactive && station.Status != StationStatus.Active)
+            throw new ApiException(404, $"Station '{station.StationId}' was not found.");
         return station.ToResponse();
     }
 
@@ -85,6 +101,11 @@ public sealed class StationService(
         CancellationToken ct)
     {
         var station = await FindOrThrowAsync(stationId, ct);
+
+        if (request.Name is not null && string.IsNullOrWhiteSpace(request.Name))
+            throw new ApiException(422, "Station name cannot be blank.");
+        if (request.Name?.Trim().Length > MaxStationNameLength)
+            throw new ApiException(422, $"Station name must be {MaxStationNameLength} characters or fewer.");
 
         // Latitude and longitude must be provided together or not at all.
         if (request.Latitude.HasValue != request.Longitude.HasValue)
@@ -176,6 +197,15 @@ public sealed class StationService(
     private async Task<SolarStation> FindOrThrowAsync(string stationId, CancellationToken ct) =>
         await repository.FindByStationIdAsync(stationId, ct)
         ?? throw new ApiException(404, $"Station '{stationId}' was not found.");
+
+    // Ensures latitude is within the WGS-84 valid range.
+    private static void ValidateCoordinates(double? latitude, double? longitude)
+    {
+        if (!latitude.HasValue || !longitude.HasValue)
+            throw new ApiException(422, "Latitude and longitude are required.");
+
+        ValidateCoordinates(latitude.Value, longitude.Value);
+    }
 
     // Ensures latitude is within the WGS-84 valid range.
     private static void ValidateCoordinates(double lat, double lon)
