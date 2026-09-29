@@ -119,7 +119,6 @@ builder.Services.AddScoped<StationSlotService>();
 // Member 2: station repository, FAT service, and cross-member integration seam.
 builder.Services.AddScoped<IStationRepository, StationRepository>();
 builder.Services.AddScoped<IStationService, StationService>();
-// Member 3: reservation lookup service integration for station deactivation checks.
 builder.Services.AddScoped<IReservationLookupService, ReservationLookupService>();
 builder.Services.AddScoped<ReservationService>();
 builder.Services.AddScoped<InitialBackofficeSeeder>();

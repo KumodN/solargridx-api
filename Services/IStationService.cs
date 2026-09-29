@@ -20,7 +20,7 @@ public interface IStationService
     Task<List<StationResponse>> GetAllAsync(bool activeOnly, CancellationToken ct);
 
     // Retrieves one station by its business identifier; throws 404 if not found.
-    Task<StationResponse> GetByStationIdAsync(string stationId, CancellationToken ct);
+    Task<StationResponse> GetByStationIdAsync(string stationId, bool includeInactive, CancellationToken ct);
 
     // Updates mutable station fields (name, description, coordinates, capacity, slots).
     Task<StationResponse> UpdateAsync(
