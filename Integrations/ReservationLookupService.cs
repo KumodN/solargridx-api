@@ -1,8 +1,11 @@
-// File: ReservationLookupService.cs
-// Author: Member 2
-// Date: 2026-09-24
-// Description: MongoDB-backed reservation lookup used by station lifecycle rules.
-// References: IReservationLookupService, MongoContext, and EnergyReservation statuses.
+// =============================================================================
+// File   : ReservationLookupService.cs
+// Purpose: Production implementation of IReservationLookupService.
+//          Queries MongoDB Reservations collection to check whether a station
+//          has any active (Pending or Approved) reservations that block deactivation.
+// Author : Member 3
+// Date   : 2026-09-29
+// =============================================================================
 using MongoDB.Driver;
 using SolarGridX.Api.Infrastructure;
 using SolarGridX.Api.Models;
@@ -18,11 +21,15 @@ public sealed class ReservationLookupService(MongoContext db) : IReservationLook
         ReservationStatus.Approved,
     ];
 
-    // Returns true when pending or approved reservations still block station deactivation.
-    public Task<bool> HasActiveReservationsAsync(string stationId, CancellationToken ct) =>
-        db.Reservations
-            .Find(x =>
-                x.StationId == stationId.Trim().ToUpperInvariant()
-                && ActiveStatuses.Contains(x.Status))
-            .AnyAsync(ct);
+    public async Task<bool> HasActiveReservationsAsync(string stationId, CancellationToken ct)
+    {
+        if (string.IsNullOrWhiteSpace(stationId))
+            return false;
+
+        var normalizedStationId = stationId.Trim().ToUpperInvariant();
+        var filter = Builders<EnergyReservation>.Filter.Eq(x => x.StationId, normalizedStationId)
+                     & Builders<EnergyReservation>.Filter.In(x => x.Status, ActiveStatuses);
+
+        return await db.Reservations.Find(filter).AnyAsync(ct);
+    }
 }
