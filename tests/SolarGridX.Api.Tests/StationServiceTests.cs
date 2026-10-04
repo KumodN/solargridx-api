@@ -40,7 +40,6 @@ public sealed class StationServiceTests
         CapacityKwh = 100,
         AvailableBatteryStorageSlots = 4,
         Status = StationStatus.Active,
-        Schedule = new OperationalSchedule(),
     };
 
     // ── Test 1 ────────────────────────────────────────────────────────────────
@@ -264,40 +263,4 @@ public sealed class StationServiceTests
         Assert.Equal(StationStatus.Deactivated, result.Status);
     }
 
-    // ── Test 5 ────────────────────────────────────────────────────────────────
-    // A schedule containing duplicate day entries must be rejected with 422
-    // when passed to UpdateScheduleAsync — the service enforces this, not the DTO.
-    [Fact]
-    public async Task UpdateSchedule_WithDuplicateDays_Throws422()
-    {
-        var (sut, repoMock, _) = BuildSut();
-
-        // Two entries for Monday — invalid schedule.
-        var request = new UpdateScheduleRequest
-        {
-            Schedule = new OperationalSchedule
-            {
-                Days =
-                [
-                    new DailyHours { Day = DayOfWeek.Monday,
-                                     Open = new TimeOnly(8, 0),
-                                     Close = new TimeOnly(17, 0) },
-                    new DailyHours { Day = DayOfWeek.Monday,
-                                     Open = new TimeOnly(9, 0),
-                                     Close = new TimeOnly(18, 0) },
-                ],
-            },
-        };
-
-        // Act & Assert: 422 before any DB call — station lookup never happens.
-        var ex = await Assert.ThrowsAsync<ApiException>(
-            () => sut.UpdateScheduleAsync("SGX-01", request, CancellationToken.None));
-
-        Assert.Equal(422, ex.StatusCode);
-        Assert.Contains("duplicate", ex.Message, StringComparison.OrdinalIgnoreCase);
-
-        repoMock.Verify(
-            r => r.FindByStationIdAsync(It.IsAny<string>(), It.IsAny<CancellationToken>()),
-            Times.Never);
-    }
 }

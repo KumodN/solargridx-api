@@ -125,18 +125,6 @@ public sealed class InitialBackofficeSeeder(
                 CapacityKwh = 100.0m,
                 AvailableBatteryStorageSlots = 4,
                 Status = StationStatus.Active,
-                Schedule = new OperationalSchedule
-                {
-                    Days = [
-                        new DailyHours { Day = DayOfWeek.Monday, Open = new TimeOnly(6, 0), Close = new TimeOnly(22, 0) },
-                        new DailyHours { Day = DayOfWeek.Tuesday, Open = new TimeOnly(6, 0), Close = new TimeOnly(22, 0) },
-                        new DailyHours { Day = DayOfWeek.Wednesday, Open = new TimeOnly(6, 0), Close = new TimeOnly(22, 0) },
-                        new DailyHours { Day = DayOfWeek.Thursday, Open = new TimeOnly(6, 0), Close = new TimeOnly(22, 0) },
-                        new DailyHours { Day = DayOfWeek.Friday, Open = new TimeOnly(6, 0), Close = new TimeOnly(22, 0) },
-                        new DailyHours { Day = DayOfWeek.Saturday, Open = new TimeOnly(6, 0), Close = new TimeOnly(22, 0) },
-                        new DailyHours { Day = DayOfWeek.Sunday, Open = new TimeOnly(6, 0), Close = new TimeOnly(22, 0) }
-                    ]
-                }
             };
             try { await db.Stations.InsertOneAsync(station, cancellationToken: ct); } catch { /* ignore concurrency */ }
         }

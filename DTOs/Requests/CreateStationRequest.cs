@@ -1,6 +1,5 @@
 // Smart Solar Microgrid Trading System - station creation request.
 using System.ComponentModel.DataAnnotations;
-using SolarGridX.Api.Models;
 namespace SolarGridX.Api.DTOs.Requests;
 
 public sealed class CreateStationRequest
@@ -29,7 +28,5 @@ public sealed class CreateStationRequest
 
     [Range(0, int.MaxValue, ErrorMessage = "Battery storage slots cannot be negative.")]
     public int AvailableBatteryStorageSlots { get; init; }
-
-    public OperationalSchedule? Schedule { get; init; }
 }
 
