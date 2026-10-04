@@ -102,12 +102,20 @@ builder.Services.AddCors(options =>
     options.AddPolicy(
         "WebClient",
         policy =>
+        {
+            var configuredOrigins = builder.Configuration.GetSection("Cors:AllowedOrigins").Get<string[]>() ?? [];
+            var origins = new HashSet<string>(configuredOrigins, StringComparer.OrdinalIgnoreCase)
+            {
+                "https://solargridx-web.vercel.app",
+                "http://localhost:5173",
+                "http://localhost:3000"
+            };
+
             policy
-                .WithOrigins(
-                    builder.Configuration.GetSection("Cors:AllowedOrigins").Get<string[]>() ?? []
-                )
+                .WithOrigins(origins.ToArray())
                 .AllowAnyHeader()
-                .AllowAnyMethod()
+                .AllowAnyMethod();
+        }
     );
 });
 builder.Services.AddSingleton<MongoContext>();
