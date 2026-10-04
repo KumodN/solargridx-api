@@ -32,7 +32,6 @@ public static class MappingExtensions
             value.Location.Coordinates[0],
             value.CapacityKwh,
             value.AvailableBatteryStorageSlots,
-            value.Schedule,
             value.Status
         );
 

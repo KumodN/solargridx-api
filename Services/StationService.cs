@@ -53,7 +53,6 @@ public sealed class StationService(
         ValidateCoordinates(request.Latitude, request.Longitude);
         ValidateCapacity(request.CapacityKwh);
         ValidateBatterySlots(request.AvailableBatteryStorageSlots);
-        ValidateSchedule(request.Schedule);
 
         if (await repository.ExistsAsync(stationId, ct))
             throw new ApiException(409, $"Station ID '{stationId}' is already in use.");
@@ -67,7 +66,6 @@ public sealed class StationService(
             Location = new GeoPoint { Coordinates = [request.Longitude!.Value, request.Latitude!.Value] },
             CapacityKwh = request.CapacityKwh,
             AvailableBatteryStorageSlots = request.AvailableBatteryStorageSlots,
-            Schedule = request.Schedule ?? new OperationalSchedule(),
             Status = StationStatus.Active,
         };
 
@@ -132,20 +130,6 @@ public sealed class StationService(
                 Coordinates = [request.Longitude!.Value, request.Latitude.Value],
             };
 
-        station.UpdatedAt = DateTime.UtcNow;
-        await repository.ReplaceAsync(station, ct);
-        return station.ToResponse();
-    }
-
-    // Validates and replaces the full operational schedule for the station.
-    public async Task<StationResponse> UpdateScheduleAsync(
-        string stationId,
-        UpdateScheduleRequest request,
-        CancellationToken ct)
-    {
-        ValidateSchedule(request.Schedule);
-        var station = await FindOrThrowAsync(stationId, ct);
-        station.Schedule = request.Schedule;
         station.UpdatedAt = DateTime.UtcNow;
         await repository.ReplaceAsync(station, ct);
         return station.ToResponse();
@@ -230,16 +214,4 @@ public sealed class StationService(
             throw new ApiException(422, "AvailableBatteryStorageSlots must be zero or positive.");
     }
 
-    // Guards against malformed schedules: duplicate days or open >= close windows.
-    private static void ValidateSchedule(OperationalSchedule? schedule)
-    {
-        if (schedule is null)
-            return;
-
-        if (schedule.Days.GroupBy(d => d.Day).Any(g => g.Count() > 1))
-            throw new ApiException(422, "Schedule contains duplicate day entries.");
-
-        if (schedule.Days.Any(d => d.Open >= d.Close))
-            throw new ApiException(422, "Each schedule entry must have Open strictly before Close.");
-    }
 }

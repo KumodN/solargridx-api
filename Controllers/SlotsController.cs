@@ -23,6 +23,17 @@ public sealed class SlotsController(StationSlotService slots) : ControllerBase
         return StatusCode(StatusCodes.Status201Created, slot);
     }
 
+    // Creates recurring energy booking slots for staff management.
+    [Authorize(Roles = nameof(UserRole.Backoffice) + "," + nameof(UserRole.GridOperator))]
+    [HttpPost("slots/recurring")]
+    public async Task<ActionResult<BatchSlotCreationResponse>> CreateRecurring(
+        CreateRecurringSlotsRequest request,
+        CancellationToken ct)
+    {
+        var result = await slots.CreateRecurringSlotsAsync(request, ct);
+        return Ok(result);
+    }
+
     // Lists slots, restricting Prosumer views to bookable availability.
     [Authorize]
     [HttpGet("slots")]

@@ -28,12 +28,6 @@ public interface IStationService
         UpdateStationRequest request,
         CancellationToken ct);
 
-    // Replaces the operational schedule after validating each open-close window.
-    Task<StationResponse> UpdateScheduleAsync(
-        string stationId,
-        UpdateScheduleRequest request,
-        CancellationToken ct);
-
     // Deactivates a station; throws 409 Conflict if active reservations exist.
     Task DeactivateAsync(string stationId, CancellationToken ct);
 
