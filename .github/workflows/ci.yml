@@ -1,33 +1,27 @@
-# Name of the workflow. You can give any name
 name: SOLARGRIDX API CI
 
 on:
-  # Run CI when code is pushed to main or any feature branch
   push:
     branches:
       - main
       - dev
 
-  # Run CI when a pull request is created or updated for main
   pull_request:
     branches:
       - main
 
-# A job is a group of steps. its internal key name is: build-test-publish
-# display name is Build, Test, and Publish which is visible to user
-# it will run on a machine which is a Linux machine ubuntu
 jobs:
   build-test-publish:
     name: Build, Test, and Publish
     runs-on: ubuntu-latest
 
-    # steps are the works or tasks done inside a job
     steps:
+
       # Step 1: Download the repository code
       - name: Checkout source code
         uses: actions/checkout@v5
 
-      # Step 2: Install .NET 8 SDK
+      # Step 2: Install .NET 10 SDK
       - name: Setup .NET 10 SDK
         uses: actions/setup-dotnet@v5
         with:

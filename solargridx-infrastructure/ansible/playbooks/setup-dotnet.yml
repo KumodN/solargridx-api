@@ -1,0 +1,44 @@
+---
+- name: Install ASP.NET Core 10 Hosting Bundle
+  hosts: windows
+  gather_facts: false
+
+  tasks:
+    - name: Check ASP.NET Core 10 runtime
+      ansible.windows.win_shell: |
+        $runtime = & dotnet --list-runtimes 2>$null |
+          Where-Object { $_ -match "^Microsoft\.AspNetCore\.App 10\." }
+
+        if ($runtime) {
+          Write-Output "INSTALLED"
+          Write-Output $runtime
+        }
+        else {
+          Write-Output "NOT_INSTALLED"
+        }
+      register: aspnet_runtime
+      changed_when: false
+
+    - name: Show ASP.NET Core 10 status
+      ansible.builtin.debug:
+        var: aspnet_runtime.stdout_lines
+
+    - name: Download ASP.NET Core 10 Hosting Bundle
+      ansible.windows.win_get_url:
+        url: https://aka.ms/dotnet/10.0/dotnet-hosting-win.exe
+        dest: C:\Windows\Temp\dotnet-hosting-10.exe
+      when: "'NOT_INSTALLED' in aspnet_runtime.stdout"
+
+    - name: Install ASP.NET Core 10 Hosting Bundle
+      ansible.windows.win_package:
+        path: C:\Windows\Temp\dotnet-hosting-10.exe
+        arguments: /quiet /norestart
+        state: present
+      when: "'NOT_INSTALLED' in aspnet_runtime.stdout"
+      register: hosting_install
+
+    - name: Restart IIS after Hosting Bundle installation
+      ansible.windows.win_service:
+        name: W3SVC
+        state: restarted
+      when: hosting_install is defined and hosting_install.changed

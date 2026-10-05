@@ -1,0 +1,97 @@
+---
+- name: Configure SolarGridX API in IIS
+  hosts: windows
+  gather_facts: false
+
+  vars:
+    api_path: C:\inetpub\solargridx-api
+    api_site_name: SolarGridX-API
+    api_app_pool: SolarGridX-API
+    api_port: 80
+
+  tasks:
+
+    - name: Create API deployment directory
+      ansible.windows.win_file:
+        path: "{{ api_path }}"
+        state: directory
+
+    - name: Create IIS application pool
+      community.windows.win_iis_webapppool:
+        name: "{{ api_app_pool }}"
+        state: started
+        attributes:
+          managedRuntimeVersion: ""
+          managedPipelineMode: "Integrated"
+          startMode: "AlwaysRunning"
+
+    - name: Configure IIS website
+      ansible.windows.win_shell: |
+        Import-Module WebAdministration
+
+        $site = Get-Website -Name "{{ api_site_name }}" -ErrorAction SilentlyContinue
+
+        if (-not $site) {
+            New-Website `
+              -Name "{{ api_site_name }}" `
+              -PhysicalPath "{{ api_path }}" `
+              -ApplicationPool "{{ api_app_pool }}" `
+              -Port {{ api_port }}
+        }
+        else {
+            Set-ItemProperty `
+              "IIS:\Sites\{{ api_site_name }}" `
+              -Name physicalPath `
+              -Value "{{ api_path }}"
+
+            Set-ItemProperty `
+              "IIS:\Sites\{{ api_site_name }}" `
+              -Name applicationPool `
+              -Value "{{ api_app_pool }}"
+
+            $binding = Get-WebBinding `
+              -Name "{{ api_site_name }}" `
+              -Protocol "http" `
+              -ErrorAction SilentlyContinue
+
+            if (-not $binding) {
+                New-WebBinding `
+                  -Name "{{ api_site_name }}" `
+                  -Protocol http `
+                  -Port {{ api_port }} `
+                  -IPAddress "*"
+            }
+            elseif ($binding.bindingInformation -ne "*:{{ api_port }}:") {
+                Remove-WebBinding `
+                  -Name "{{ api_site_name }}" `
+                  -Protocol http `
+                  -Confirm:$false
+
+                New-WebBinding `
+                  -Name "{{ api_site_name }}" `
+                  -Protocol http `
+                  -Port {{ api_port }} `
+                  -IPAddress "*"
+            }
+        }
+
+        $site = Get-Website -Name "{{ api_site_name }}"
+
+        if ($site.State -ne "Started") {
+            Start-Website -Name "{{ api_site_name }}"
+        }
+
+    - name: Show IIS website status
+      ansible.windows.win_shell: |
+        Import-Module WebAdministration
+
+        Get-Website -Name "{{ api_site_name }}" |
+          Select-Object Name, State, PhysicalPath, ApplicationPool
+
+        Get-WebBinding -Name "{{ api_site_name }}" |
+          Select-Object protocol, bindingInformation
+      register: api_site
+
+    - name: Display IIS website status
+      ansible.builtin.debug:
+        var: api_site.stdout_lines
