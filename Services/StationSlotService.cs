@@ -11,144 +11,6 @@ namespace SolarGridX.Api.Services;
 
 public sealed class StationSlotService(MongoContext db)
 {
-    // Creates an active station and stores coordinates in GeoJSON longitude-latitude order.
-    public async Task<StationResponse> CreateStationAsync(
-        CreateStationRequest request,
-        CancellationToken ct
-    )
-    {
-        ValidateSchedule(request.Schedule);
-        var stationId = request.StationId.Trim().ToUpperInvariant();
-        if (await db.Stations.Find(x => x.StationId == stationId).AnyAsync(ct))
-            throw new ApiException(409, "Station ID is already in use.");
-        var station = new SolarStation
-        {
-            StationId = stationId,
-            Name = request.Name.Trim(),
-            Description = request.Description?.Trim(),
-            Location = new GeoPoint { Coordinates = [request.Longitude, request.Latitude] },
-            CapacityKwh = request.CapacityKwh,
-            AvailableBatteryStorageSlots = request.AvailableBatteryStorageSlots,
-            Schedule = request.Schedule ?? new OperationalSchedule(),
-        };
-        await db.Stations.InsertOneAsync(station, cancellationToken: ct);
-        return station.ToResponse();
-    }
-
-    // Returns stations; Prosumer callers should request active stations only.
-    public async Task<List<StationResponse>> GetStationsAsync(bool activeOnly, CancellationToken ct)
-    {
-        var filter = activeOnly
-            ? Builders<SolarStation>.Filter.Eq(x => x.Status, StationStatus.Active)
-            : Builders<SolarStation>.Filter.Empty;
-        return (await db.Stations.Find(filter).SortBy(x => x.Name).ToListAsync(ct))
-            .Select(x => x.ToResponse())
-            .ToList();
-    }
-
-    // Retrieves a station by business identifier.
-    public async Task<StationResponse> GetStationAsync(string stationId, CancellationToken ct) =>
-        (await FindStationAsync(stationId, ct)).ToResponse();
-
-    // Updates mutable station details and preserves GeoJSON ordering when coordinates are changed.
-    public async Task<StationResponse> UpdateStationAsync(
-        string stationId,
-        UpdateStationRequest request,
-        CancellationToken ct
-    )
-    {
-        var station = await FindStationAsync(stationId, ct);
-        if (request.Latitude.HasValue != request.Longitude.HasValue)
-            throw new ApiException(400, "Latitude and longitude must be supplied together.");
-        station.Name = request.Name?.Trim() ?? station.Name;
-        station.Description = request.Description?.Trim() ?? station.Description;
-        station.CapacityKwh = request.CapacityKwh ?? station.CapacityKwh;
-        station.AvailableBatteryStorageSlots =
-            request.AvailableBatteryStorageSlots ?? station.AvailableBatteryStorageSlots;
-        if (request.Latitude.HasValue)
-            station.Location = new GeoPoint
-            {
-                Coordinates = [request.Longitude!.Value, request.Latitude.Value],
-            };
-        station.UpdatedAt = DateTime.UtcNow;
-        await db.Stations.ReplaceOneAsync(x => x.Id == station.Id, station, cancellationToken: ct);
-        return station.ToResponse();
-    }
-
-    // Replaces a station schedule after validating each open-close interval.
-    public async Task<StationResponse> UpdateScheduleAsync(
-        string stationId,
-        UpdateScheduleRequest request,
-        CancellationToken ct
-    )
-    {
-        ValidateSchedule(request.Schedule);
-        var station = await FindStationAsync(stationId, ct);
-        station.Schedule = request.Schedule;
-        station.UpdatedAt = DateTime.UtcNow;
-        await db.Stations.ReplaceOneAsync(x => x.Id == station.Id, station, cancellationToken: ct);
-        return station.ToResponse();
-    }
-
-    // Prevents deactivation where any Pending or Approved reservation still requires station operation.
-    public async Task DeactivateStationAsync(string stationId, CancellationToken ct)
-    {
-        var station = await FindStationAsync(stationId, ct);
-        var active = await db
-            .Reservations.Find(x =>
-                x.StationId == station.StationId
-                && (x.Status == ReservationStatus.Pending || x.Status == ReservationStatus.Approved)
-            )
-            .AnyAsync(ct);
-        if (active)
-            throw new ApiException(
-                409,
-                "Station cannot be deactivated while it has pending or approved reservations."
-            );
-        await db.Stations.UpdateOneAsync(
-            x => x.Id == station.Id,
-            Builders<SolarStation>
-                .Update.Set(x => x.Status, StationStatus.Deactivated)
-                .Set(x => x.UpdatedAt, DateTime.UtcNow),
-            cancellationToken: ct
-        );
-    }
-
-    // Restores a previously deactivated station for future operations.
-    public async Task ReactivateStationAsync(string stationId, CancellationToken ct)
-    {
-        var station = await FindStationAsync(stationId, ct);
-        await db.Stations.UpdateOneAsync(
-            x => x.Id == station.Id,
-            Builders<SolarStation>
-                .Update.Set(x => x.Status, StationStatus.Active)
-                .Set(x => x.UpdatedAt, DateTime.UtcNow),
-            cancellationToken: ct
-        );
-    }
-
-    // Uses MongoDB's 2dsphere index to find active nearby stations with a bounded distance.
-    public async Task<List<StationResponse>> NearbyAsync(
-        double latitude,
-        double longitude,
-        double radiusKm,
-        CancellationToken ct
-    )
-    {
-        if (radiusKm is <= 0 or > 100)
-            throw new ApiException(400, "radiusKm must be greater than zero and no more than 100.");
-        var point =
-            new MongoDB.Driver.GeoJsonObjectModel.GeoJsonPoint<MongoDB.Driver.GeoJsonObjectModel.GeoJson2DGeographicCoordinates>(
-                new(longitude, latitude)
-            );
-        var filter =
-            Builders<SolarStation>.Filter.NearSphere(x => x.Location, point, radiusKm * 1000)
-            & Builders<SolarStation>.Filter.Eq(x => x.Status, StationStatus.Active);
-        return (await db.Stations.Find(filter).ToListAsync(ct))
-            .Select(x => x.ToResponse())
-            .ToList();
-    }
-
     // Creates a slot only for an active station and initializes its available capacity to full capacity.
     public async Task<SlotResponse> CreateSlotAsync(CreateSlotRequest request, CancellationToken ct)
     {
@@ -167,6 +29,103 @@ public sealed class StationSlotService(MongoContext db)
         };
         await db.Slots.InsertOneAsync(slot, cancellationToken: ct);
         return slot.ToResponse(station.Name);
+    }
+
+    // Creates recurring slots over a date range, matching selected days of the week and daily time slots.
+    public async Task<BatchSlotCreationResponse> CreateRecurringSlotsAsync(
+        CreateRecurringSlotsRequest request,
+        CancellationToken ct
+    )
+    {
+        var station = await FindStationAsync(request.StationId, ct);
+        if (station.Status != StationStatus.Active)
+            throw new ApiException(409, "Slots cannot be created for a deactivated station.");
+
+        var startDate = request.StartDate.Date;
+        var endDate = request.EndDate.Date;
+
+        if (startDate > endDate)
+            throw new ApiException(422, "Start date cannot be after end date.");
+
+        if (request.TimeSlots == null || request.TimeSlots.Count == 0)
+            throw new ApiException(422, "At least one daily time slot must be specified.");
+
+        foreach (var ts in request.TimeSlots)
+        {
+            if (ts.StartTime >= ts.EndTime)
+                throw new ApiException(422, $"Time slot start time ({ts.StartTime}) must be before end time ({ts.EndTime}).");
+        }
+
+        // Fetch existing active slots for this station to check for overlaps
+        var existingSlots = await db.Slots
+            .Find(x => x.StationId == station.StationId && x.Status == SlotStatus.Active)
+            .ToListAsync(ct);
+
+        var daysFilter = request.DaysOfWeek != null && request.DaysOfWeek.Count > 0
+            ? new HashSet<DayOfWeek>(request.DaysOfWeek)
+            : null;
+
+        var slotsToInsert = new List<EnergyBookingSlot>();
+        var messages = new List<string>();
+        int totalSkipped = 0;
+
+        for (var date = startDate; date <= endDate; date = date.AddDays(1))
+        {
+            if (daysFilter != null && !daysFilter.Contains(date.DayOfWeek))
+                continue;
+
+            foreach (var timeSlot in request.TimeSlots)
+            {
+                var startDateTime = EnsureUtc(date.Add(timeSlot.StartTime));
+                var endDateTime = EnsureUtc(date.Add(timeSlot.EndTime));
+
+                // Check for overlapping existing slots in DB or in current batch
+                bool isOverlapDB = existingSlots.Any(s =>
+                    s.StartTime < endDateTime && s.EndTime > startDateTime);
+
+                bool isOverlapBatch = slotsToInsert.Any(s =>
+                    s.StartTime < endDateTime && s.EndTime > startDateTime);
+
+                if (isOverlapDB || isOverlapBatch)
+                {
+                    if (request.SkipExistingConflicts)
+                    {
+                        totalSkipped++;
+                        messages.Add($"Skipped slot on {date:yyyy-MM-dd} ({timeSlot.StartTime:hh\\:mm}-{timeSlot.EndTime:hh\\:mm}) due to time conflict.");
+                        continue;
+                    }
+                    else
+                    {
+                        throw new ApiException(409, $"Slot conflict detected on {date:yyyy-MM-dd} ({timeSlot.StartTime:hh\\:mm}-{timeSlot.EndTime:hh\\:mm}).");
+                    }
+                }
+
+                var slot = new EnergyBookingSlot
+                {
+                    SlotId = $"SLT-{Guid.NewGuid():N}"[..16].ToUpperInvariant(),
+                    StationId = station.StationId,
+                    StartTime = startDateTime,
+                    EndTime = endDateTime,
+                    Capacity = request.Capacity,
+                    AvailableCapacity = request.Capacity,
+                    Status = SlotStatus.Active
+                };
+                slotsToInsert.Add(slot);
+            }
+        }
+
+        if (slotsToInsert.Count > 0)
+        {
+            await db.Slots.InsertManyAsync(slotsToInsert, cancellationToken: ct);
+        }
+
+        var createdResponses = slotsToInsert.Select(s => s.ToResponse(station.Name)).ToList();
+        return new BatchSlotCreationResponse(
+            TotalCreated: createdResponses.Count,
+            TotalSkipped: totalSkipped,
+            CreatedSlots: createdResponses,
+            Messages: messages
+        );
     }
 
     // Returns slots for administration or active future slots for Prosumer booking.
@@ -285,18 +244,6 @@ public sealed class StationSlotService(MongoContext db)
     {
         if (EnsureUtc(start) >= EnsureUtc(end))
             throw new ApiException(422, "Slot end time must be after start time.");
-    }
-
-    // Prevents malformed daily schedules from entering persisted station documents.
-    private static void ValidateSchedule(OperationalSchedule? schedule)
-    {
-        if (schedule is null)
-            return;
-        if (
-            schedule.Days.GroupBy(x => x.Day).Any(x => x.Count() > 1)
-            || schedule.Days.Any(x => x.Open >= x.Close)
-        )
-            throw new ApiException(422, "Schedule requires one valid open-close interval per day.");
     }
 
     // Interprets unspecified input as UTC at the HTTP boundary and stores UTC in MongoDB.

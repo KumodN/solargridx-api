@@ -102,12 +102,20 @@ builder.Services.AddCors(options =>
     options.AddPolicy(
         "WebClient",
         policy =>
+        {
+            var configuredOrigins = builder.Configuration.GetSection("Cors:AllowedOrigins").Get<string[]>() ?? [];
+            var origins = new HashSet<string>(configuredOrigins, StringComparer.OrdinalIgnoreCase)
+            {
+                "https://solargridx-web.vercel.app",
+                "http://localhost:5173",
+                "http://localhost:3000"
+            };
+
             policy
-                .WithOrigins(
-                    builder.Configuration.GetSection("Cors:AllowedOrigins").Get<string[]>() ?? []
-                )
+                .WithOrigins(origins.ToArray())
                 .AllowAnyHeader()
-                .AllowAnyMethod()
+                .AllowAnyMethod();
+        }
     );
 });
 builder.Services.AddSingleton<MongoContext>();
@@ -119,8 +127,7 @@ builder.Services.AddScoped<StationSlotService>();
 // Member 2: station repository, FAT service, and cross-member integration seam.
 builder.Services.AddScoped<IStationRepository, StationRepository>();
 builder.Services.AddScoped<IStationService, StationService>();
-// Swap ReservationLookupServiceStub for the real implementation when Member 3 is ready.
-builder.Services.AddScoped<IReservationLookupService, ReservationLookupServiceStub>();
+builder.Services.AddScoped<IReservationLookupService, ReservationLookupService>();
 builder.Services.AddScoped<ReservationService>();
 builder.Services.AddScoped<InitialBackofficeSeeder>();
 

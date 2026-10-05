@@ -49,7 +49,7 @@ public sealed class StationsController(IStationService stationService) : Control
         return Ok(stations);
     }
 
-    // Returns one station by its business identifier to any authenticated caller.
+    // Returns an active station to authenticated callers; inactive details are Backoffice-only.
     [Authorize]
     [HttpGet("{stationId}")]
     [ProducesResponseType(typeof(StationResponse), StatusCodes.Status200OK)]
@@ -57,7 +57,10 @@ public sealed class StationsController(IStationService stationService) : Control
     [ProducesResponseType(typeof(ErrorResponse), StatusCodes.Status404NotFound)]
     public async Task<ActionResult<StationResponse>> Get(string stationId, CancellationToken ct)
     {
-        var station = await stationService.GetByStationIdAsync(stationId, ct);
+        var station = await stationService.GetByStationIdAsync(
+            stationId,
+            User.IsInRole(nameof(UserRole.Backoffice)),
+            ct);
         return Ok(station);
     }
 
@@ -74,21 +77,6 @@ public sealed class StationsController(IStationService stationService) : Control
         CancellationToken ct)
     {
         var station = await stationService.UpdateAsync(stationId, request, ct);
-        return Ok(station);
-    }
-
-    // Replaces the operational schedule; Backoffice only.
-    [Authorize(Roles = nameof(UserRole.Backoffice))]
-    [HttpPatch("{stationId}/schedule")]
-    [ProducesResponseType(typeof(StationResponse), StatusCodes.Status200OK)]
-    [ProducesResponseType(typeof(ErrorResponse), StatusCodes.Status404NotFound)]
-    [ProducesResponseType(typeof(ErrorResponse), StatusCodes.Status422UnprocessableEntity)]
-    public async Task<ActionResult<StationResponse>> Schedule(
-        string stationId,
-        [FromBody] UpdateScheduleRequest request,
-        CancellationToken ct)
-    {
-        var station = await stationService.UpdateScheduleAsync(stationId, request, ct);
         return Ok(station);
     }
 

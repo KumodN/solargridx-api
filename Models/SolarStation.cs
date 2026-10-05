@@ -13,6 +13,5 @@ public sealed class SolarStation : AuditedDocument
     public GeoPoint Location { get; set; } = new();
     public decimal CapacityKwh { get; set; }
     public int AvailableBatteryStorageSlots { get; set; }
-    public OperationalSchedule Schedule { get; set; } = new();
     [BsonRepresentation(BsonType.String)] public StationStatus Status { get; set; } = StationStatus.Active;
 }

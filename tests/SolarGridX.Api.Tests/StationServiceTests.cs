@@ -40,7 +40,6 @@ public sealed class StationServiceTests
         CapacityKwh = 100,
         AvailableBatteryStorageSlots = 4,
         Status = StationStatus.Active,
-        Schedule = new OperationalSchedule(),
     };
 
     // ── Test 1 ────────────────────────────────────────────────────────────────
@@ -162,40 +161,106 @@ public sealed class StationServiceTests
             Times.Never);
     }
 
-    // ── Test 5 ────────────────────────────────────────────────────────────────
-    // A schedule containing duplicate day entries must be rejected with 422
-    // when passed to UpdateScheduleAsync — the service enforces this, not the DTO.
+    // Missing coordinates must not silently become the valid geographic origin (0,0).
     [Fact]
-    public async Task UpdateSchedule_WithDuplicateDays_Throws422()
+    public async Task Create_WithMissingCoordinates_Throws422()
     {
         var (sut, repoMock, _) = BuildSut();
-
-        // Two entries for Monday — invalid schedule.
-        var request = new UpdateScheduleRequest
+        var request = new CreateStationRequest
         {
-            Schedule = new OperationalSchedule
-            {
-                Days =
-                [
-                    new DailyHours { Day = DayOfWeek.Monday,
-                                     Open = new TimeOnly(8, 0),
-                                     Close = new TimeOnly(17, 0) },
-                    new DailyHours { Day = DayOfWeek.Monday,
-                                     Open = new TimeOnly(9, 0),
-                                     Close = new TimeOnly(18, 0) },
-                ],
-            },
+            StationId = "SGX-00",
+            Name = "Missing Coordinates",
+            CapacityKwh = 50,
+            AvailableBatteryStorageSlots = 2,
         };
 
-        // Act & Assert: 422 before any DB call — station lookup never happens.
         var ex = await Assert.ThrowsAsync<ApiException>(
-            () => sut.UpdateScheduleAsync("SGX-01", request, CancellationToken.None));
+            () => sut.CreateAsync(request, CancellationToken.None));
 
         Assert.Equal(422, ex.StatusCode);
-        Assert.Contains("duplicate", ex.Message, StringComparison.OrdinalIgnoreCase);
-
-        repoMock.Verify(
-            r => r.FindByStationIdAsync(It.IsAny<string>(), It.IsAny<CancellationToken>()),
-            Times.Never);
+        Assert.Contains("required", ex.Message, StringComparison.OrdinalIgnoreCase);
+        repoMock.Verify(r => r.ExistsAsync(It.IsAny<string>(), It.IsAny<CancellationToken>()), Times.Never);
     }
+
+    // Explicit (0,0) coordinates are valid and must remain distinct from omitted coordinates.
+    [Fact]
+    public async Task Create_WithExplicitZeroCoordinates_PersistsGeoJsonInLongitudeLatitudeOrder()
+    {
+        var (sut, repoMock, _) = BuildSut();
+        SolarStation? inserted = null;
+        repoMock.Setup(r => r.ExistsAsync("SGX-00", It.IsAny<CancellationToken>())).ReturnsAsync(false);
+        repoMock.Setup(r => r.InsertAsync(It.IsAny<SolarStation>(), It.IsAny<CancellationToken>()))
+            .Callback<SolarStation, CancellationToken>((station, _) => inserted = station)
+            .Returns(Task.CompletedTask);
+
+        await sut.CreateAsync(new CreateStationRequest
+        {
+            StationId = "SGX-00",
+            Name = "Origin Node",
+            Latitude = 0,
+            Longitude = 0,
+            CapacityKwh = 50,
+            AvailableBatteryStorageSlots = 2,
+        }, CancellationToken.None);
+
+        Assert.NotNull(inserted);
+        Assert.Equal(new[] { 0d, 0d }, inserted.Location.Coordinates);
+    }
+
+    // GPS coordinates are persisted in GeoJSON order: longitude first, then latitude.
+    [Fact]
+    public async Task Create_PersistsLongitudeBeforeLatitude()
+    {
+        var (sut, repoMock, _) = BuildSut();
+        SolarStation? inserted = null;
+        repoMock.Setup(r => r.ExistsAsync("SGX-GPS", It.IsAny<CancellationToken>())).ReturnsAsync(false);
+        repoMock.Setup(r => r.InsertAsync(It.IsAny<SolarStation>(), It.IsAny<CancellationToken>()))
+            .Callback<SolarStation, CancellationToken>((station, _) => inserted = station)
+            .Returns(Task.CompletedTask);
+
+        await sut.CreateAsync(new CreateStationRequest
+        {
+            StationId = "SGX-GPS",
+            Name = "Coordinate Order Node",
+            Latitude = 7.25,
+            Longitude = 80.5,
+            CapacityKwh = 50,
+            AvailableBatteryStorageSlots = 2,
+        }, CancellationToken.None);
+
+        Assert.NotNull(inserted);
+        Assert.Equal(new[] { 80.5, 7.25 }, inserted.Location.Coordinates);
+    }
+
+    // Non-Backoffice callers cannot retrieve a deactivated station by ID.
+    [Fact]
+    public async Task GetByStationId_InactiveStationWithoutPrivilege_Throws404()
+    {
+        var (sut, repoMock, _) = BuildSut();
+        var inactiveStation = BuildStation();
+        inactiveStation.Status = StationStatus.Deactivated;
+        repoMock.Setup(r => r.FindByStationIdAsync("SGX-01", It.IsAny<CancellationToken>()))
+            .ReturnsAsync(inactiveStation);
+
+        var ex = await Assert.ThrowsAsync<ApiException>(
+            () => sut.GetByStationIdAsync("SGX-01", false, CancellationToken.None));
+
+        Assert.Equal(404, ex.StatusCode);
+    }
+
+    // Backoffice callers can retrieve inactive node details.
+    [Fact]
+    public async Task GetByStationId_InactiveStationWithPrivilege_ReturnsStation()
+    {
+        var (sut, repoMock, _) = BuildSut();
+        var inactiveStation = BuildStation();
+        inactiveStation.Status = StationStatus.Deactivated;
+        repoMock.Setup(r => r.FindByStationIdAsync("SGX-01", It.IsAny<CancellationToken>()))
+            .ReturnsAsync(inactiveStation);
+
+        var result = await sut.GetByStationIdAsync("SGX-01", true, CancellationToken.None);
+
+        Assert.Equal(StationStatus.Deactivated, result.Status);
+    }
+
 }
