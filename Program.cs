@@ -12,6 +12,7 @@ using SolarGridX.Api.Repositories;
 using SolarGridX.Api.Services;
 
 
+DotEnvConfiguration.Load();
 var builder = WebApplication.CreateBuilder(args);
 builder.Services.Configure<MongoDbOptions>(builder.Configuration.GetSection(MongoDbOptions.SectionName));
 builder.Services.Configure<JwtOptions>(builder.Configuration.GetSection(JwtOptions.SectionName));
