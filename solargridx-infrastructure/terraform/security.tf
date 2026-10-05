@@ -31,3 +31,17 @@ resource "azurerm_network_security_rule" "allow_https" {
   resource_group_name         = data.azurerm_resource_group.solargridx.name
   network_security_group_name = azurerm_network_security_group.solargridx.name
 }
+
+resource "azurerm_network_security_rule" "allow_rdp" {
+  name                        = "allow-rdp"
+  priority                    = 120
+  direction                   = "Inbound"
+  access                      = "Allow"
+  protocol                    = "Tcp"
+  source_port_range           = "*"
+  destination_port_range      = "3389"
+  source_address_prefix       = "223.224.31.249/32"
+  destination_address_prefix  = "*"
+  resource_group_name         = data.azurerm_resource_group.solargridx.name
+  network_security_group_name = azurerm_network_security_group.solargridx.name
+}
