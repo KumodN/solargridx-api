@@ -1,0 +1,50 @@
+---
+- name: Deploy SolarGridX API to IIS
+  hosts: windows
+  gather_facts: false
+
+  vars:
+    api_path: C:\inetpub\solargridx-api
+    api_site_name: SolarGridX-API
+    local_publish_path: /mnt/e/SLIIT/Y4 S1/SE4040 - EAD/Project/api/solargridx-api/publish
+
+  tasks:
+
+    - name: Stop SolarGridX API IIS site
+      ansible.windows.win_shell: |
+        Import-Module WebAdministration
+        Stop-Website -Name "{{ api_site_name }}" -ErrorAction SilentlyContinue
+
+    - name: Clear existing API deployment
+      ansible.windows.win_shell: |
+        if (Test-Path "{{ api_path }}") {
+            Get-ChildItem "{{ api_path }}" -Force |
+              Remove-Item -Recurse -Force
+        }
+
+    - name: Copy published API to Windows VM
+      ansible.windows.win_copy:
+        src: "{{ local_publish_path }}/"
+        dest: "{{ api_path }}/"
+
+    - name: Start SolarGridX API IIS site
+      ansible.windows.win_shell: |
+        Import-Module WebAdministration
+        Start-Website -Name "{{ api_site_name }}"
+
+    - name: Verify deployed API files
+      ansible.windows.win_shell: |
+        Get-ChildItem "{{ api_path }}" |
+          Select-Object Name, Length
+
+    - name: Verify IIS website
+      ansible.windows.win_shell: |
+        Import-Module WebAdministration
+        Get-Website -Name "{{ api_site_name }}" |
+          Select-Object Name, State, PhysicalPath, ApplicationPool
+
+    - name: Verify IIS binding
+      ansible.windows.win_shell: |
+        Import-Module WebAdministration
+        Get-WebBinding -Name "{{ api_site_name }}" |
+          Select-Object protocol, bindingInformation

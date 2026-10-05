@@ -1,0 +1,29 @@
+---
+- name: Configure IIS on SolarGridX Windows Server
+  hosts: windows
+  gather_facts: false
+
+  tasks:
+    - name: Ensure IIS is installed
+      ansible.windows.win_feature:
+        name: Web-Server
+        state: present
+        include_sub_features: true
+        include_management_tools: true
+
+    - name: Ensure IIS service is running
+      ansible.windows.win_service:
+        name: W3SVC
+        state: started
+        start_mode: auto
+
+    - name: Check IIS default website
+      ansible.windows.win_shell: |
+        Import-Module WebAdministration
+        Get-Website -Name "Default Web Site" |
+          Select-Object Name, State, PhysicalPath
+      register: iis_status
+
+    - name: Show IIS status
+      ansible.builtin.debug:
+        var: iis_status.stdout_lines

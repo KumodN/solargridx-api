@@ -1,0 +1,42 @@
+---
+- name: Configure MongoDB on SolarGridX server
+  hosts: windows
+  gather_facts: false
+
+  tasks:
+    - name: Check whether MongoDB service exists
+      ansible.windows.win_service_info:
+        name: MongoDB
+      register: mongodb_service
+
+    - name: Show MongoDB installation status
+      ansible.builtin.debug:
+        msg: "MongoDB service exists: {{ mongodb_service.services | length > 0 }}"
+
+    - name: Download MongoDB installer
+      ansible.windows.win_get_url:
+        url: https://fastdl.mongodb.org/windows/mongodb-windows-x86_64-8.0.15-signed.msi
+        dest: C:\Windows\Temp\mongodb.msi
+      when: mongodb_service.services | length == 0
+
+    - name: Install MongoDB Server with Windows service
+      ansible.windows.win_package:
+        path: C:\Windows\Temp\mongodb.msi
+        arguments: 'ADDLOCAL="ServerService" MONGO_SERVICE_INSTALL=1 SHOULD_INSTALL_COMPASS=0'
+        state: present
+      when: mongodb_service.services | length == 0
+
+    - name: Ensure MongoDB service is running
+      ansible.windows.win_service:
+        name: MongoDB
+        state: started
+        start_mode: auto
+
+    - name: Check MongoDB service
+      ansible.windows.win_service_info:
+        name: MongoDB
+      register: mongodb_final
+
+    - name: Show MongoDB service status
+      ansible.builtin.debug:
+        msg: "MongoDB state: {{ mongodb_final.services[0].state }}"
